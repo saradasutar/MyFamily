@@ -2232,3 +2232,36 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
   .expense-mobile-card>footer .danger-button{min-height:42px;color:#a71930;background:#ffedf0}
 }
 @media print{.expense-result-bar{display:none!important}}
+
+/* v1.0.85 — period comparison: paid records only, no register-filter side effects */
+.expense-period-analysis{margin-top:12px;border:1px solid #e3deef;border-radius:16px;background:#fff;overflow:hidden}
+.expense-period-analysis>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;padding:13px 16px}
+.expense-period-analysis>summary::-webkit-details-marker{display:none}
+.expense-period-analysis>summary:focus-visible{outline:2px solid #624abb;outline-offset:-3px}
+.expense-period-analysis>summary strong{display:block;font-size:.93rem;color:#302653}
+.expense-period-analysis>summary small{display:block;color:#68627b;font-size:.7rem;margin-top:4px}
+.comparison-chevron{color:#6654ae;font-size:1.3rem}
+.expense-period-analysis[open] .comparison-chevron{transform:rotate(180deg)}
+.expense-analysis-controls{display:flex;align-items:end;flex-wrap:wrap;gap:9px;border-top:1px solid #ebe7f2;padding:12px 15px}
+.expense-analysis-controls label{display:grid;gap:4px;font-size:.71rem;color:#5f5879;font-weight:750;min-width:125px;flex:0 1 180px}
+.expense-analysis-controls input,.expense-analysis-controls select{min-height:39px;width:100%}
+.expense-analysis-controls button{min-height:39px;flex:0 0 auto}
+.expense-period-content{padding:0 15px 15px;display:grid;gap:10px}
+.expense-comparison-periods{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.76rem;color:#504a67}
+.expense-comparison-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.expense-comparison-kpi{background:#f7f5fc;border:1px solid #e5dff0;border-radius:11px;padding:10px 12px;overflow-wrap:anywhere}
+.expense-comparison-kpi small,.expense-comparison-kpi span{display:block;color:#625b76;font-size:.68rem}
+.expense-comparison-kpi strong{display:block;color:#34246f;font-size:clamp(.82rem,1.5vw,1.1rem);font-variant-numeric:tabular-nums;margin:5px 0 3px}
+.expense-comparison-scroll{overflow-x:auto;border:1px solid #e5e0ed;border-radius:10px}
+.expense-comparison-table{border-collapse:collapse;width:100%;min-width:0;font-size:.75rem;font-variant-numeric:tabular-nums}
+.expense-comparison-table caption{text-align:left;color:#302653;font-weight:800;padding:10px 11px;background:#fff}
+.expense-comparison-table th,.expense-comparison-table td{padding:8px 10px;text-align:right;overflow-wrap:anywhere;white-space:normal;border-bottom:1px solid #e8e4f1}
+.expense-comparison-table th:first-child,.expense-comparison-table td:first-child{text-align:left}
+.expense-comparison-table thead th{background:#eae6f8;color:#463787;position:static}
+.expense-comparison-table tbody tr:nth-child(even){background:#f6f4fa}
+.expense-comparison-table tbody th{color:#302653;font-weight:700;background:none}
+.expense-comparison-table td.increase,.expense-comparison-kpi strong.increase{color:#a1213d}
+.expense-comparison-table td.decrease,.expense-comparison-kpi strong.decrease{color:#196344}
+.expense-comparison-note{margin:0;color:#625b76;font-size:.69rem;line-height:1.55}
+@media(max-width:650px){.expense-period-analysis>summary{padding:12px}.expense-analysis-controls{padding:10px}.expense-analysis-controls label{min-width:0;flex:1 1 42%}.expense-analysis-controls button{flex:1 1 100%}.expense-period-content{padding:0 10px 10px}.expense-comparison-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.expense-comparison-kpi:last-child{grid-column:1/-1}.expense-comparison-table{min-width:370px}.expense-comparison-table th,.expense-comparison-table td{padding:7px 6px;font-size:.69rem}}
+@media print{.expense-analysis-controls{display:none!important}}

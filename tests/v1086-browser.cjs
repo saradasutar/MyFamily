@@ -82,8 +82,13 @@ async function main(){
   const sidebar=await page.locator('#sidebar').boundingBox();
   assert(sidebar&&sidebar.width>=240&&sidebar.x>=0,'Desktop sidebar width: '+JSON.stringify(sidebar));
   assert(await page.locator('#sidebar [data-view="home"]').isVisible(),'Desktop Home navigation visible');
+  const desktopNav=page.locator('#sidebar [data-view="expenses"]');
+  await desktopNav.scrollIntoViewIfNeeded();
+  const desktopNavHit=await desktopNav.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));});
+  assert(desktopNavHit,'Desktop expenditure navigation is not covered or clipped');
+  await page.screenshot({path:path.join(out,'desktop-viewport.png')});
   await page.screenshot({path:path.join(out,'desktop-home.png'),fullPage:true});
-  await page.locator('.finance-spend button').click();
+  await desktopNav.click();
   await page.locator('#view-expenses.active').waitFor();
   assert.equal(await page.locator('#expenseRows tr').count(),3);
   await page.locator('#expensePeriodAnalysis summary').click();

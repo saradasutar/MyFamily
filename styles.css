@@ -2300,7 +2300,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 #sidebar .main-nav { min-height:0; flex:1 1 auto; align-content:start; overflow-x:hidden; overflow-y:auto; }
 #sidebar .sidebar-brand,#sidebar .sidebar-quote,#sidebar .logout-button { flex-shrink:0; }
 @media(min-width:901px) {
-  #sidebar { left:0; right:auto; width:248px; min-width:248px; max-width:248px; }
+  #sidebar { position:sticky; top:0; bottom:auto; left:auto; right:auto; grid-column:1; grid-row:1; align-self:start; height:100vh; height:100dvh; width:248px; min-width:248px; max-width:248px; }
+  #mainContent { grid-column:2; grid-row:1; }
 }
 @media(max-width:900px) {
   #sidebar { width:min(286px,86vw); min-width:min(286px,86vw); max-width:min(286px,86vw); z-index:4900; }

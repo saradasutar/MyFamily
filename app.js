@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.82";
+const FRONTEND_VERSION = "1.0.83";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -14,6 +14,8 @@ const LAST_EXPENSE_ACCOUNT_KEY = "familyDashboardLastExpenseAccount";
 const state = {
   token: sessionStorage.getItem(SESSION_TOKEN_KEY) || "",
   data: null,
+  dataStale: false,
+  lastDataSync: null,
   view: "home",
   calendarCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   pendingPhoto: null,
@@ -513,6 +515,9 @@ function init() {
   bindSessionSafety();
   localStorage.removeItem(SESSION_TOKEN_KEY);
   $("repairSessionButton").addEventListener("click", repairBrowserSession);
+  $("refreshDashboardButton").addEventListener("click", retryDashboardRefresh);
+  window.addEventListener("online", renderDataStatus);
+  window.addEventListener("offline", renderDataStatus);
   const configured = CONFIG.API_URL && CONFIG.API_URL !== PLACEHOLDER_URL && /^https:\/\/script\.google\.com\//.test(CONFIG.API_URL);
   if (!configured) {
     state.backendVersion = "Not connected";
@@ -556,13 +561,17 @@ function renderVersionLabels() {
 
 async function restoreSession() {
   showLoading("Opening your family dashboard…");
+  const token = state.token;
   try {
-    state.data = normalizeBootstrapData(await api("bootstrap", {}));
+    const data = await api("bootstrap", {});
+    if (!token || token !== state.token) return;
+    state.data = normalizeBootstrapData(data);
+    noteDataSync();
     showApp();
   } catch (error) {
-    clearLocalSession();
+    if (token === state.token) { clearLocalSession();
     showLogin();
-    toast(error.message || "Please sign in again.", "error");
+    toast(error.message || "Please sign in again.", "error"); }
   } finally { hideLoading(); }
 }
 
@@ -624,7 +633,8 @@ function stopIdleTimer() { if (state.idleTimer) clearTimeout(state.idleTimer); s
 
 function clearLocalSession() {
   stopIdleTimer();
-  state.token = ""; state.data = null; state.stickyView = "active"; state.lastKeepAliveAt = 0;
+  state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
+  refreshPromise = null; state.stickyView = "active"; state.lastKeepAliveAt = 0;
   state.lastActivityResetAt = 0;
   sessionStorage.removeItem(SESSION_TOKEN_KEY);
   localStorage.removeItem(SESSION_TOKEN_KEY);
@@ -673,10 +683,25 @@ async function repairBrowserSession() {
   clearLocalSession();
   if (username && $("rememberUsername").checked) localStorage.setItem(SAVED_USERNAME_KEY, username);
   try {
-    if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(function (key) { return caches.delete(key); })); }
-    if (navigator.serviceWorker) { const registrations = await navigator.serviceWorker.getRegistrations(); await Promise.all(registrations.map(function (registration) { return registration.unregister(); })); }
+    await repairMyFamilyShell();
   } catch (error) { /* refresh below still repairs the page assets */ }
   const url = new URL(window.location.href); url.searchParams.set("fresh", String(Date.now())); window.location.replace(url.toString());
+}
+async function repairMyFamilyShell() {
+  // CacheStorage and worker registrations are shared by all apps on this origin.
+  const scope = new URL("./", window.location.href).href;
+  const tasks = [];
+  if (window.caches) tasks.push(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (key) {
+      return key.startsWith("myfamily-shell-");
+    }).map(function (key) { return caches.delete(key); }));
+  }));
+  if (navigator.serviceWorker) tasks.push(navigator.serviceWorker.getRegistrations().then(function (registrations) {
+    return Promise.all(registrations.filter(function (registration) {
+      return registration.scope === scope;
+    }).map(function (registration) { return registration.unregister(); }));
+  }));
+  return Promise.allSettled(tasks);
 }
 function loadSavedUsername() { const saved = localStorage.getItem(SAVED_USERNAME_KEY) || ""; $("loginUsername").value = saved; $("rememberUsername").checked = !!saved || $("rememberUsername").checked; }
 function normalizeBootstrapData(data) { const result = data || {}; ["members","familyPeople","expenses","recurringExpenses","settlements","majorPlans","majorPlanPhases","income","targets","importantDates","odiaFestivals","traditionGuides","photos","experiences","diary","stickyNotes","quickExpenseLinks"].forEach(function (key) { if (!Array.isArray(result[key])) result[key] = []; }); if (!result.settings) result.settings = {}; if (!Array.isArray(result.expenseCategories) || !result.expenseCategories.length) result.expenseCategories = fallbackExpenseCategories(); return result; }
@@ -1688,6 +1713,7 @@ function completeLogin(result, identifier) {
   if ($("rememberUsername").checked) localStorage.setItem(SAVED_USERNAME_KEY, identifier); else localStorage.removeItem(SAVED_USERNAME_KEY);
   state.token = result.token;
   state.data = normalizeBootstrapData(result.bootstrap);
+  noteDataSync();
   sessionStorage.setItem(SESSION_TOKEN_KEY, state.token);
   localStorage.removeItem(SESSION_TOKEN_KEY);
   state.lastKeepAliveAt = Date.now();
@@ -2194,7 +2220,7 @@ async function saveQuickExpenseLink(event) {
     defaultMajorPlanId:$("quickExpenseDefaultPlan").value,
     maxAmount:Number($("quickExpenseMaxAmount").value)
   },"Quick expenditure link saved.","quickExpenseLinkDialog","Creating private quick-entry link…");
-  if(result){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===result.id;});if(item)await copyText(quickExpenseLinkUrl(item),"Link copied. Share it only with the travellers who should add expenses.");}
+  if(result&&!state.dataStale&&state.data){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===result.id;});if(item)await copyText(quickExpenseLinkUrl(item),"Link copied. Share it only with the travellers who should add expenses.");}
 }
 function editQuickExpenseLink(id) {
   const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});
@@ -2206,6 +2232,7 @@ async function copyText(text,message) {
   catch(error){window.prompt("Copy this private link:",text);}
 }
 function copyQuickExpenseLink(id) {
+  if (state.dataStale) return toast("Refresh the register before copying a private link.", "error");
   const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});
   if(item)copyText(quickExpenseLinkUrl(item),"Quick expenditure link copied.");
 }
@@ -2217,7 +2244,7 @@ async function toggleQuickExpenseLink(id,active) {
 async function regenerateQuickExpenseLink(id) {
   if(!window.confirm("Replace this private link? The old link will immediately stop working."))return;
   const result=await mutate("regenerateQuickExpenseLink",{id:id},"A new private link was generated.",null,"Replacing the private quick-entry link…");
-  if(result){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});if(item)copyText(quickExpenseLinkUrl(item),"New link copied. The previous link no longer works.");}
+  if(result&&!state.dataStale&&state.data){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});if(item)copyText(quickExpenseLinkUrl(item),"New link copied. The previous link no longer works.");}
 }
 function quickExpenseLinkStatus(item) {
   const now=Date.now(),from=new Date(item.validFrom||0).getTime(),until=item.validUntil?new Date(item.validUntil).getTime():Infinity;
@@ -2237,7 +2264,7 @@ function renderQuickExpenseLinks() {
 }
 async function refreshOdiaCalendarNow() {
   const result=await mutate("refreshOdiaFestivals",{},"Odia calendar refreshed.",null,"Downloading and calculating Odia calendar dates…");
-  if(!result)return;
+  if(!result||state.dataStale)return;
   const festival=result.festival&&result.festival.count!==undefined?result.festival.count:state.data.odiaFestivals.length;
   const personal=result.personal&&result.personal.created!==undefined?result.personal.created:0;
   if(result.errors&&result.errors.length)toast("Refresh completed with cached fallback: "+result.errors.join(" "),"error");
@@ -2254,27 +2281,78 @@ async function organizeDriveNow() {
   if (result.warnings && result.warnings.length) toast("Organization completed with " + plural(result.warnings.length, "item") + " needing a manual check.", "error");
 }
 
+function noteDataSync() {
+  state.dataStale = false;
+  state.lastDataSync = new Date();
+  renderDataStatus();
+}
+function renderDataStatus() {
+  const badge = $("dashboardSyncStatus"), banner = $("dashboardRefreshNotice");
+  if (!badge || !banner) return;
+  const offline = navigator.onLine === false;
+  const stale = state.dataStale;
+  badge.textContent = offline ? "Offline" : stale ? "Refresh needed" : state.lastDataSync ? "Data loaded" : "Not loaded";
+  badge.classList.toggle("needs-refresh", offline || stale);
+  badge.title = state.lastDataSync ? "Last loaded: " + state.lastDataSync.toLocaleString("en-IN") : "No data loaded yet";
+  banner.classList.toggle("hidden", !state.data || (!offline && !stale));
+  $("dashboardRefreshMessage").textContent = offline
+    ? "Internet connection unavailable. Displayed data may be out of date. Reconnect before saving."
+    : "Displayed data may be out of date. Refresh the register before making another change.";
+  $("refreshDashboardButton").disabled = offline;
+}
+async function retryDashboardRefresh() {
+  if (!state.token || navigator.onLine === false) return;
+  showLoading("Refreshing family records…");
+  try { await refreshData(); toast("Family records refreshed.", "success"); }
+  catch (error) { if (!handleSessionError(error)) toast("Refresh failed. Please try again when the connection is available.", "error"); }
+  finally { hideLoading(); }
+}
 async function mutate(action, payload, successMessage, closeId, loadingMessage) {
+  if (state.dataStale || navigator.onLine === false) {
+    renderDataStatus();
+    toast("Refresh your records after reconnecting before making another change.", "error");
+    return null;
+  }
+  const token = state.token;
   showLoading(loadingMessage || "Saving changes…");
   try {
     const result = await api(action, payload);
+    if (!token || token !== state.token || !state.data) return null;
     if (closeId && $(closeId).open) $(closeId).close();
-    await refreshData();
-    toast(successMessage || (result && result.message) || "Saved.", "success");
+    try {
+      await refreshData();
+      toast(successMessage || (result && result.message) || "Saved.", "success");
+    } catch (error) {
+      if (token !== state.token || handleSessionError(error)) return null;
+      state.dataStale = true;
+      renderDataStatus();
+      toast("Saved on the server. Refresh the register; do not submit the same change again.", "success");
+    }
     return result;
-  } catch (error) { if (!handleSessionError(error)) toast(friendlyApiError(error), "error"); return null; }
-  finally { hideLoading(); }
+  } catch (error) {
+    if (token === state.token && !handleSessionError(error)) {
+      const message = friendlyApiError(error);
+      toast(/too long|timed out/i.test(message) ? message + " The request may already have saved. Refresh and check before retrying." : message, "error");
+      if (/too long|timed out/i.test(message)) { state.dataStale = true; renderDataStatus(); }
+    }
+    return null;
+  } finally { hideLoading(); }
 }
 async function refreshData() {
   if (refreshPromise) return refreshPromise;
-  refreshPromise=(async function(){
-    state.data=normalizeBootstrapData(await api("bootstrap",{}));
+  const token = state.token;
+  const operation = (async function(){
+    const data = await api("bootstrap",{});
+    if (!token || token !== state.token) throw new Error("Session changed during refresh.");
+    state.data = normalizeBootstrapData(data);
     renderVersionLabels();
     renderAll();
+    noteDataSync();
     return state.data;
   })();
-  try { return await refreshPromise; }
-  finally { refreshPromise=null; }
+  refreshPromise = operation;
+  try { return await operation; }
+  finally { if (refreshPromise === operation) refreshPromise = null; }
 }
 async function confirmDelete(action, id, message) { if (window.confirm(message)) await mutate(action, { id: id }, "Deleted."); }
 
@@ -2328,7 +2406,7 @@ function renderOdiaMappingList(item) {
 async function saveOdiaReminderMapping(event) {
   event.preventDefault(); if(!state.odiaMappingDateId)return;
   const result=await mutate("saveOdiaReminderMapping",{id:$("odiaMappingId").value,dateId:state.odiaMappingDateId,odiaYear:$("odiaMappingYear").value.trim(),gregorianDate:$("odiaMappingGregorianDate").value,sourceNote:$("odiaMappingSourceNote").value.trim()},"Verified Odia Panjika date saved.",null,"Saving verified Panjika date…");
-  if(result){const item=state.data.importantDates.find(function(entry){return entry.id===state.odiaMappingDateId;});if(item)renderOdiaMappingList(item);$("odiaMappingForm").reset();}
+  if(result){if(!state.dataStale){const item=state.data.importantDates.find(function(entry){return entry.id===state.odiaMappingDateId;});if(item)renderOdiaMappingList(item);}$("odiaMappingForm").reset();}
 }
 async function deleteOdiaReminderMapping(id) {
   if(!window.confirm("Delete this verified Odia Panjika year mapping?"))return;

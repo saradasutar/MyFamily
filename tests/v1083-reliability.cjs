@@ -6,6 +6,8 @@ const path = require('node:path');
 const root = process.argv[2] || path.join(__dirname,'..');
 const app = fs.readFileSync(path.join(root,'app.js'),'utf8');
 const sw = fs.readFileSync(path.join(root,'sw.js'),'utf8');
+const version=app.match(/const FRONTEND_VERSION = "([^"]+)";/)[1];
+const cacheName=sw.match(/const CACHE_NAME = "([^"]+)";/)[1];
 function section(first,last){return app.slice(app.indexOf(first),app.indexOf(last,app.indexOf(first)+1));}
 (async()=>{
   const logs=[], elements=new Map();
@@ -34,9 +36,9 @@ function section(first,last){return app.slice(app.indexOf(first),app.indexOf(las
 
   const listeners={}, cacheDeletes=[], cachedRequests=[];
   const cache={addAll:async requests=>{cachedRequests.push(...requests.map(x=>x.url));},match:async req=>{const u=typeof req==='string'?req:req.url;return u.endsWith('quick-expense.html')?'QUICK SHELL':u===scope?'MAIN SHELL':undefined;}};
-  const worker={URL,Request,Response,Promise,Set,self:{registration:{scope},location:{origin:'https://example.com'},addEventListener:(k,v)=>listeners[k]=v,skipWaiting:async()=>{},clients:{claim:async()=>{}}},caches:{open:async()=>cache,keys:async()=>['myfamily-shell-old','myfamily-shell-v1083-reliable','mytrip-shell'],delete:async x=>cacheDeletes.push(x)},fetch:async()=>{throw Error('offline');}};
+  const worker={URL,Request,Response,Promise,Set,self:{registration:{scope},location:{origin:'https://example.com'},addEventListener:(k,v)=>listeners[k]=v,skipWaiting:async()=>{},clients:{claim:async()=>{}}},caches:{open:async()=>cache,keys:async()=>['myfamily-shell-old',cacheName,'mytrip-shell'],delete:async x=>cacheDeletes.push(x)},fetch:async()=>{throw Error('offline');}};
   vm.runInNewContext(sw,worker);
-  let pending;listeners.install({waitUntil:p=>pending=p});await pending;assert(cachedRequests.includes(scope+'app.js?v=1.0.83'));assert(cachedRequests.includes(scope+'quick-expense.html'));console.log('PASS: worker precache includes versioned assets and quick entry');
+  let pending;listeners.install({waitUntil:p=>pending=p});await pending;assert(cachedRequests.includes(scope+'app.js?v='+version));assert(cachedRequests.includes(scope+'quick-expense.html'));console.log('PASS: worker precache includes versioned assets and quick entry');
   listeners.activate({waitUntil:p=>pending=p});await pending;assert.deepEqual(cacheDeletes,['myfamily-shell-old']);console.log('PASS: worker activation preserves other apps’ caches');
   function request(url,mode='navigate',destination='',method='GET'){let ret;listeners.fetch({request:{url,mode,destination,method},respondWith:p=>ret=p});return ret;}
   assert.equal(await request(scope+'quick-expense.html?t=example'),'QUICK SHELL');assert.equal(await request(scope+'?fresh=1'),'MAIN SHELL');console.log('PASS: distinct offline route fallbacks; token URL not cached');

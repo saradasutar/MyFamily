@@ -79,6 +79,9 @@ async function main(){
   assert.equal(await page.locator('#targetProgress').innerText(),'50%');
   assert((await page.locator('#yearSpend').innerText()).includes('350'));
   await checkWidth(page,'Desktop home');
+  const sidebar=await page.locator('#sidebar').boundingBox();
+  assert(sidebar&&sidebar.width>=240&&sidebar.x>=0,'Desktop sidebar width: '+JSON.stringify(sidebar));
+  assert(await page.locator('#sidebar [data-view="home"]').isVisible(),'Desktop Home navigation visible');
   await page.screenshot({path:path.join(out,'desktop-home.png'),fullPage:true});
   await page.locator('.finance-spend button').click();
   await page.locator('#view-expenses.active').waitFor();
@@ -108,6 +111,12 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},permissions,'mobile');({page,context,errors}=run);
   await checkWidth(page,'Mobile home');
+  await page.locator('#menuButton').click();
+  await page.locator('#sidebar.open').waitFor();
+  const drawer=await page.locator('#sidebar').boundingBox();
+  assert(drawer&&drawer.width>=240&&drawer.x>=-1&&drawer.x+drawer.width<=391,'Mobile navigation drawer: '+JSON.stringify(drawer));
+  await page.locator('#sidebar [data-view="home"]').click();
+  assert(!await page.locator('#sidebar.open').count());
   await page.screenshot({path:path.join(out,'mobile-home.png'),fullPage:true});
   await page.locator('.finance-spend button').click();
   await page.locator('#expenseMobileCards .expense-compact-record').first().waitFor();

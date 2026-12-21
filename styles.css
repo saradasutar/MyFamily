@@ -1865,3 +1865,33 @@ html { scroll-padding-top:96px; }
   .ambient,.hero-glow,.family-orbit { display:none!important; }
   .premium-ui .panel,.premium-ui .summary-card,.admin-health-panel { box-shadow:none!important; }
 }
+
+/* v1.0.71: predictable header layout, visible freshness and keyboard focus. */
+.premium-ui .topbar { height:auto; min-height:76px; display:flex; flex-wrap:wrap; padding-block:10px; gap:10px 14px; }
+.premium-ui .topbar > div:first-of-type { min-width:0; flex:1 1 130px; }
+.premium-ui .topbar h2 { overflow-wrap:anywhere; }
+.premium-ui .dashboard-date-time { position:static; inset:auto; transform:none; max-width:100%; flex:0 1 auto; padding:7px 13px; box-shadow:none; }
+.premium-ui .topbar-actions { gap:9px; flex:0 0 auto; margin-left:auto; }
+.premium-ui .summary-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr)); }
+.premium-ui .summary-card { min-width:0; }
+.premium-ui .summary-card > div { min-width:0; }
+.premium-ui .summary-card strong { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.premium-ui .hero-live-status.needs-refresh { background:#fff2cc; color:#6a4200; border-color:#f3d58f; }
+.dashboard-refresh-notice { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin:0 0 12px; padding:10px 14px; border:1px solid #e9c575; border-radius:12px; background:#fff5d9; color:#624006; font-size:.85rem; font-weight:700; }
+.dashboard-refresh-notice button:disabled { opacity:.6; cursor:not-allowed; }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid #0b837e; outline-offset:3px; }
+@media (max-width:900px) {
+  .premium-ui .topbar { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:7px 10px; padding-block:8px; }
+  .premium-ui .topbar > div:first-of-type { grid-column:2; grid-row:1; }
+  .premium-ui .topbar-actions { grid-column:3; grid-row:1; margin:0; }
+  .premium-ui .dashboard-date-time { grid-column:1/-1; grid-row:2; width:100%; padding:5px 8px; border:0; border-radius:8px; }
+}
+@media (max-width:720px) {
+  .premium-ui .summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .premium-ui .topbar { min-height:0; }
+  .premium-ui .summary-card { gap:8px; padding:10px; }
+  .premium-ui .summary-card strong { font-size:clamp(.78rem,3.3vw,1rem); }
+}
+@media print {
+  .dashboard-refresh-notice { display:none !important; }
+}

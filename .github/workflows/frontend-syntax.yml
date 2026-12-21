@@ -24,3 +24,4 @@ jobs:
         run: |
           node tests/v1083-reliability.cjs
           node tests/v1084-register.cjs
+          node tests/v1085-analysis.cjs

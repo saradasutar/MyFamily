@@ -18,3 +18,9 @@ jobs:
         run: |
           node --check app.js
           node --check quick-expense.js
+          node --check config.js
+          node --check sw.js
+      - name: Run frontend regression fixtures
+        run: |
+          node tests/v1083-reliability.cjs
+          node tests/v1084-register.cjs

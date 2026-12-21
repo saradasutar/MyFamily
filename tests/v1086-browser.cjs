@@ -113,6 +113,7 @@ async function main(){
   await checkWidth(page,'Mobile home');
   await page.locator('#menuButton').click();
   await page.locator('#sidebar.open').waitFor();
+  await page.waitForFunction(()=>{const r=document.querySelector('#sidebar').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;},{},{timeout:5000});
   const drawer=await page.locator('#sidebar').boundingBox();
   assert(drawer&&drawer.width>=240&&drawer.x>=-1&&drawer.x+drawer.width<=391,'Mobile navigation drawer: '+JSON.stringify(drawer));
   await page.locator('#sidebar [data-view="home"]').click();

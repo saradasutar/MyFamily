@@ -26,3 +26,25 @@ jobs:
           node tests/v1084-register.cjs
           node tests/v1085-analysis.cjs
           node tests/v1086-overview.cjs
+          node tests/v1086-privacy.cjs
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser test dependency
+        run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Test desktop and mobile using synthetic backend
+        run: node tests/v1086-browser.cjs
+      - name: Save browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: myfamily-v1086-browser-screenshots
+          path: browser-test-results/
+          if-no-files-found: ignore

@@ -22,7 +22,16 @@ function fixture(perms){
 }
 function assertMoney(value,expected){assert.equal(Number(value.replace(/[^0-9.-]/g,'')),expected,value);}
 async function checkWidth(page,label){
- const sizes=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,finance:document.querySelector('#familyFinanceOverview').getBoundingClientRect().right}));
+ const sizes=await page.evaluate(()=>{
+   const viewport=innerWidth,documentWidth=document.documentElement.scrollWidth;
+   const offenders=[...document.querySelectorAll('body *')].flatMap(el=>{
+     const r=el.getBoundingClientRect(),css=getComputedStyle(el);
+     if(!r.width||!r.height||r.right<=viewport+0.5||css.visibility==='hidden')return [];
+     return [{tag:el.tagName,id:el.id,class:typeof el.className==='string'?el.className:'svg',left:Math.round(r.left*10)/10,right:Math.round(r.right*10)/10,width:Math.round(r.width*10)/10,overflow:css.overflowX,position:css.position}];
+   }).sort((a,b)=>b.right-a.right).slice(0,25);
+   return {viewport,document:documentWidth,body:document.body.scrollWidth,finance:document.querySelector('#familyFinanceOverview').getBoundingClientRect().right,offenders};
+ });
+ if(sizes.document>sizes.viewport+2)await page.screenshot({path:path.join(out,label.toLowerCase().replace(/[^a-z]+/g,'-')+'-overflow.png'),fullPage:true});
  assert(sizes.document<=sizes.viewport+2,label+': document overflows viewport '+JSON.stringify(sizes));
 }
 async function main(){

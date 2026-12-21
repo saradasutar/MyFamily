@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.85";
+const FRONTEND_VERSION = "1.0.86";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -2611,22 +2611,100 @@ function fillExpenseMemberFilter(select) { const current=select.value; select.in
 function renderRecipientChecks(selected) { if (!state.data) return; $("recipientChecks").innerHTML = state.data.members.map(function (m) { return '<label class="check-row"><input type="checkbox" name="dateRecipient" value="' + h(m.id) + '" ' + (selected.indexOf(m.id) >= 0 ? "checked" : "") + "> " + h(m.name) + "</label>"; }).join(""); }
 function renderRecurringRecipientChecks(selected) { if (!state.data) return; $("recurringRecipientChecks").innerHTML = state.data.members.map(function (m) { return '<label class="check-row"><input type="checkbox" name="recurringRecipient" value="' + h(m.id) + '" ' + (selected.indexOf(m.id) >= 0 ? "checked" : "") + "> " + h(m.name) + "</label>"; }).join(""); }
 
+// Home finance uses only records accessible to the account; never infer a hidden total.
+function familyFinanceCents(value) {
+  if(value===null||value===undefined||typeof value==="boolean"||String(value).trim()==="")return null;
+  const amount=Number(value),cents=Math.round(amount*100);
+  return Number.isFinite(amount)&&Number.isSafeInteger(cents)?cents:null;
+}
+function buildFamilyFinanceOverview(data,access,today) {
+  today=expenseAnalysisDate(today);if(!today)return null;
+  const monthStart=today.slice(0,7)+"-01",yearStart=today.slice(0,4)+"-01";
+  const end=new Date(today+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+30);
+  const dueEnd=end.toISOString().slice(0,10);
+  const result={today:today,dueEnd:dueEnd,invalid:0,income:null,spend:null,net:null,targets:null,due:null,monthExpenses:[]};
+  function summarize(records,expenses) {
+    const totals={month:0,year:0,count:0};
+    (records||[]).forEach(function(raw){
+      const item=expenses?normalizeExpense(raw):raw;
+      if(expenses&&item.status!=="PAID")return;
+      const date=expenseAnalysisDate(item.date),cents=familyFinanceCents(item.amount);
+      if(!date){result.invalid++;return;}
+      if(date<yearStart||date>today)return;
+      if(cents===null){result.invalid++;return;}
+      totals.year+=cents;
+      if(date>=monthStart){totals.month+=cents;totals.count++;if(expenses)result.monthExpenses.push(item);}
+    });return totals;
+  }
+  if(access.income)result.income=summarize(data.income,false);
+  if(access.expenses)result.spend=summarize(data.expenses,true);
+  if(result.income&&result.spend)result.net={month:result.income.month-result.spend.month,year:result.income.year-result.spend.year};
+  if(access.targets){
+    result.targets={goal:0,saved:0,count:0};
+    (data.targets||[]).forEach(function(item){
+      const goal=familyFinanceCents(item.targetAmount),saved=familyFinanceCents(item.currentAmount);
+      if(goal===null||goal<=0||saved===null||saved<0){result.invalid++;return;}
+      result.targets.goal+=goal;result.targets.saved+=saved;result.targets.count++;
+    });
+  }
+  if(access.expenses){
+    result.due={upcoming:0,upcomingCount:0,overdue:0,overdueCount:0};
+    (data.recurringExpenses||[]).forEach(function(item){
+      if(!recurringIsActive(item))return;
+      const date=expenseAnalysisDate(item.nextDueDate),amount=familyFinanceCents(item.estimatedAmount);
+      if(!date){result.invalid++;return;}
+      if(date>dueEnd)return;
+      if(amount===null||amount<0){result.invalid++;return;}
+      const side=date<today?"overdue":"upcoming";
+      result.due[side]+=amount;result.due[side+"Count"]++;
+    });
+  }
+  return result;
+}
+function renderFamilyFinanceOverview() {
+  const access={income:hasModuleAccess("INCOME"),expenses:hasModuleAccess("EXPENSES"),targets:hasModuleAccess("TARGETS")};
+  const result=buildFamilyFinanceOverview(state.data,access,todayIso());
+  const format=function(cents){return money(cents/100);};
+  const set=function(id,value){$(id).textContent=value;};
+  $("familyFinanceOverview").classList.toggle("hidden",!result||!(access.income||access.expenses||access.targets));
+  if(!result)return [];
+  set("familyFinancePeriod","Month to date · "+formatEnglishDate(result.today));
+  function renderFlow(flow,monthId,countId,yearId){
+    set(monthId,flow?format(flow.month):"—");
+    set(countId,flow?plural(flow.count,"entry","entries"):"");
+    set(yearId,flow?"Year to date: "+format(flow.year):"");
+  }
+  renderFlow(result.income,"monthIncome","monthIncomeCount","yearIncome");
+  renderFlow(result.spend,"monthSpend","monthExpenseCount","yearSpend");
+  $("financeNetCard").classList.toggle("hidden",!result.net);
+  set("financeNet",result.net?format(result.net.month):"—");
+  set("yearNet",result.net?"Year to date: "+format(result.net.year):"");
+  $("financeNet").classList.toggle("negative",!!result.net&&result.net.month<0);
+  $("financeNet").classList.toggle("positive",!!result.net&&result.net.month>0);
+  const target=result.targets,percentage=target&&target.goal?Math.round(target.saved/target.goal*100):0,pct=Math.max(0,Math.min(100,percentage));
+  set("targetProgress",target&&target.count?percentage+"%":"—");
+  set("targetCaption",target&&target.count?format(target.saved)+" / "+format(target.goal)+" · "+plural(target.count,"target"):(target?"No recorded targets":""));
+  $("financeGoalProgress").classList.toggle("hidden",!target||!target.count);
+  $("financeGoalProgress").setAttribute("aria-valuenow",String(pct));
+  $("financeGoalBar").style.width=pct+"%";
+  const due=result.due;
+  set("financeUpcomingDue",due?format(due.upcoming):"—");
+  set("financeDueCount",due?plural(due.upcomingCount,"payment")+" · estimated":"");
+  set("financeOverdue",due?"Overdue: "+format(due.overdue)+" ("+due.overdueCount+")":"");
+  $("financeOverdue").classList.toggle("negative",!!due&&due.overdueCount>0);
+  const notes=["Recorded entries only; not a bank balance."];
+  if(access.expenses)notes.push("Planned expenses excluded. Payment estimates use each active schedule’s next due date.");
+  if(result.invalid)notes.push(plural(result.invalid,"record")+" with invalid data excluded.");
+  set("familyFinanceNote",notes.join(" "));
+  return result.monthExpenses;
+}
+
 function renderHome() {
-  const prefix = currentMonth();
-  const monthExpenses = state.data.expenses.map(normalizeExpense).filter(function (x) { return String(x.date).slice(0,7) === prefix && x.status === "PAID"; });
-  const monthIncome = state.data.income.filter(function (x) { return String(x.date).slice(0,7) === prefix; });
-  const expenseTotal = monthExpenses.reduce(function (sum,x) { return sum + Number(x.amount || 0); }, 0);
-  const incomeTotal = monthIncome.reduce(function (sum,x) { return sum + Number(x.amount || 0); }, 0);
-  const targetTotal = state.data.targets.reduce(function (sum,x) { return sum + Number(x.targetAmount || 0); }, 0);
-  const targetSaved = state.data.targets.reduce(function (sum,x) { return sum + Number(x.currentAmount || 0); }, 0);
-  const targetPct = targetTotal ? Math.min(100, Math.round(targetSaved / targetTotal * 100)) : 0;
+  const monthExpenses=renderFamilyFinanceOverview();
   const upcoming = upcomingDates(30);
   const greetingParts = dateTimeParts(new Date()); let hour = Number(greetingParts.hour) || 0; if (String(greetingParts.dayPeriod).toUpperCase() === "PM" && hour < 12) hour += 12; if (String(greetingParts.dayPeriod).toUpperCase() === "AM" && hour === 12) hour = 0; const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   $("welcomeHeading").textContent = greeting + ", " + state.data.user.name.split(" ")[0] + ".";
   renderParentsPortrait();
-  $("monthSpend").textContent = money(expenseTotal); $("monthExpenseCount").textContent = plural(monthExpenses.length, "entry", "entries");
-  $("monthIncome").textContent = money(incomeTotal); $("monthIncomeCount").textContent = plural(monthIncome.length, "entry", "entries");
-  $("targetProgress").textContent = targetPct + "%"; $("targetCaption").textContent = state.data.targets.length ? plural(state.data.targets.length, "active target") : "No active targets";
   $("reminderCount").textContent = plural(state.data.importantDates.length, "reminder"); $("upcomingCount").textContent = upcoming.length + " in next 30 days"; $("photoCount").textContent = plural(state.data.photos.length, "photo"); $("experienceCount").textContent = plural(state.data.experiences.length, "story", "stories");
   renderFamilyMembers(); renderCategoryBars(monthExpenses); renderUpcoming(upcoming); renderActivity();
 }
@@ -2650,10 +2728,10 @@ function renderUpcoming(items) {
 }
 function renderActivity() {
   let items = [];
-  state.data.expenses.slice(0,4).forEach(function (x) { const expense=normalizeExpense(x); items.push({date:x.createdAt,icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned ":"")+money(x.amount)+" · "+expense.category+" · "+memberName(x.createdBy)}); });
-  state.data.income.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"↗",title:x.source,meta:money(x.amount)+" income · "+memberName(x.createdBy)}); });
-  state.data.photos.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"▧",title:x.title,meta:"Photo shared by "+memberName(x.uploadedBy)}); });
-  state.data.diary.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"☷",title:x.title,meta:"Diary by "+memberName(x.createdBy)}); });
+  if(hasModuleAccess("EXPENSES"))state.data.expenses.slice(0,4).forEach(function (x) { const expense=normalizeExpense(x); items.push({date:x.createdAt,icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned ":"")+money(x.amount)+" · "+expense.category+" · "+memberName(x.createdBy)}); });
+  if(hasModuleAccess("INCOME"))state.data.income.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"↗",title:x.source,meta:money(x.amount)+" income · "+memberName(x.createdBy)}); });
+  if(hasModuleAccess("PHOTOS"))state.data.photos.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"▧",title:x.title,meta:"Photo shared by "+memberName(x.uploadedBy)}); });
+  if(hasModuleAccess("DIARY"))state.data.diary.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"☷",title:x.title,meta:"Diary by "+memberName(x.createdBy)}); });
   items.sort(function(a,b){return String(b.date).localeCompare(String(a.date));}); items=items.slice(0,7);
   $("activityList").classList.toggle("empty-block", !items.length); $("activityList").innerHTML = items.length ? items.map(function(x){return '<div class="activity-item"><span class="activity-icon">'+h(x.icon)+'</span><p><strong>'+h(x.title)+'</strong><br><small>'+h(x.meta)+'</small></p></div>';}).join("") : "Your family's latest additions will appear here.";
 }

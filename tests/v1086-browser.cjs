@@ -1,0 +1,128 @@
+'use strict';
+// Browser release gate: no production credentials, data or requests.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
+const root=path.resolve(__dirname,'..'),out=path.resolve('browser-test-results');
+fs.mkdirSync(out,{recursive:true});
+const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
+const server=http.createServer((req,res)=>{
+  const url=new URL(req.url,'http://127.0.0.1'),rel=decodeURIComponent(url.pathname).replace(/^\/MyFamily\/?/,'')||'index.html';
+  const file=path.resolve(root,rel);
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+  res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
+  fs.createReadStream(file).pipe(res);
+});
+const permissions=['EXPENSES','INCOME','TARGETS','CALENDAR','DATES','PHOTOS','EXPERIENCES','DIARY'];
+const today='2026-12-21',version='1.0.82';
+function expense(id,date,amount,reason,status='PAID'){
+ return {id,date,amount,reason,status,entryType:status==='PAID'?'REGULAR':'PREPLANNED',category:'Food',subcategory:'Groceries',sentTo:'Demo shop',fromAccount:'Demo cash',createdBy:'M1',memberId:'M1',paidByMemberId:'M1',createdAt:date+'T08:00:00Z'};
+}
+function fixture(perms){
+ return {backendVersion:version,user:{id:'M1',name:'Demo Member',role:'MEMBER',emailVerified:true,permissions:perms},settings:{familyName:'Demo Family',currency:'INR',monthlyExpenseBudget:5000},members:[{id:'M1',name:'Demo Member'},{id:'M2',name:'Demo Relative'}],expenses:[expense('E1','2026-12-01',100,'Older groceries'),expense('E2',today,200,'Newest groceries'),expense('E3','2026-12-15',800,'Planned purchase','PLANNED'),expense('E4','2026-11-01',50,'Previous month')],income:[{id:'I1',date:today,amount:1000,source:'Private income demo',category:'Salary',receivedBy:'M1',createdBy:'M1',createdAt:today+'T08:00:00Z'}],targets:[{id:'T1',title:'Demo savings',targetAmount:1000,currentAmount:500,ownerId:'ALL'}],recurringExpenses:[{id:'R1',title:'Demo bills',estimatedAmount:90,nextDueDate:'2026-12-25',daysUntil:4,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1',category:'Utilities',subcategory:'Electricity'},{id:'R2',title:'Overdue bills',estimatedAmount:30,nextDueDate:'2026-12-20',daysUntil:-1,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1'}]};
+}
+function assertMoney(value,expected){assert.equal(Number(value.replace(/[^0-9.-]/g,'')),expected,value);}
+async function checkWidth(page,label){
+ const sizes=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,finance:document.querySelector('#familyFinanceOverview').getBoundingClientRect().right}));
+ assert(sizes.document<=sizes.viewport+2,label+': document overflows viewport '+JSON.stringify(sizes));
+}
+async function main(){
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true});
+ async function setup(viewport,perms,filename){
+   const data=fixture(perms),requests=[],errors=[];
+   const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
+   const page=await context.newPage();
+   page.on('pageerror',err=>errors.push(err.message));
+   await page.clock.setFixedTime(new Date('2026-12-21T06:30:00Z'));
+   await context.addInitScript(o=>{if(location.origin===o)sessionStorage.setItem('familyDashboardToken','DEMO_FIXTURE_TOKEN');},origin);
+   // Deny all external network except the simulated Apps Script form response.
+   await context.route('**/*',async route=>{
+     const req=route.request(),u=new URL(req.url());
+     if(u.origin===origin)return route.continue();
+     if(u.origin!=='https://script.google.com'||req.method()!=='POST')return route.abort();
+     const params=new URLSearchParams(req.postData()||''),action=params.get('action'),id=params.get('requestId');
+     const payload=JSON.parse(params.get('payload')||'{}');
+     requests.push(action);
+     let ok=true,result={};
+     if(action==='bootstrap')result=data;
+     else if(action==='version')result={version};
+     else if(action==='createExpense') {data.expenses.push(expense('SAVED',payload.date,Number(payload.amount),payload.reason));result={message:'Saved'};}
+     else if(['keepAlive','logout','getActivitiesJournalLinks','getActivitiesJournal'].includes(action))result={};
+     else {ok=false;result={};}
+     const message=JSON.stringify({familyDashboardResponse:true,requestId:id,ok,data:result,error:'Mock action not supported: '+action}).replace(/</g,'\\u003c');
+     return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><script>parent.postMessage('+message+',"'+origin+'");</script>'});
+   });
+   try {
+     await page.goto(origin+'/MyFamily/',{waitUntil:'domcontentloaded'});
+     await page.locator('#appShell:not(.hidden)').waitFor({timeout:20000});
+     await page.locator('#familyFinanceOverview:not(.hidden)').waitFor();
+     return {context,page,data,requests,errors};
+   }catch(e){await page.screenshot({path:path.join(out,filename+'-failed.png'),fullPage:true}).catch(()=>{});await context.close();throw e;}
+ }
+ try {
+  let run=await setup({width:1440,height:900},permissions,'desktop'),{page,context,requests,errors}=run;
+  assertMoney(await page.locator('#monthIncome').innerText(),1000);
+  assertMoney(await page.locator('#monthSpend').innerText(),300);
+  assertMoney(await page.locator('#financeNet').innerText(),700);
+  assertMoney(await page.locator('#financeUpcomingDue').innerText(),90);
+  assert((await page.locator('#financeOverdue').innerText()).includes('30'));
+  assert.equal(await page.locator('#targetProgress').innerText(),'50%');
+  assert((await page.locator('#yearSpend').innerText()).includes('350'));
+  await checkWidth(page,'Desktop home');
+  await page.screenshot({path:path.join(out,'desktop-home.png'),fullPage:true});
+  await page.locator('.finance-spend button').click();
+  await page.locator('#view-expenses.active').waitFor();
+  assert.equal(await page.locator('#expenseRows tr').count(),3);
+  await page.locator('#expensePeriodAnalysis summary').click();
+  await page.locator('#expensePeriodContent .expense-comparison-periods').waitFor();
+  await page.locator('#expenseAnalysisMode').selectOption('year');
+  assert(await page.locator('#expenseAnalysisYear').isVisible());
+  await page.locator('#expenseSort').selectOption('DATE_ASC');
+  assert((await page.locator('#expenseRows tr').first().innerText()).includes('Older groceries'));
+  await page.locator('#expenseStatusFilter').selectOption('PAID');
+  assert.equal(await page.locator('#expenseRows tr').count(),2);
+  await checkWidth(page,'Desktop expenditure');
+  await page.screenshot({path:path.join(out,'desktop-expenses.png'),fullPage:true});
+  await page.locator('#view-expenses [data-open="expenseDialog"]').first().click();
+  await page.locator('#expenseDialog[open]').waitFor();
+  await page.locator('#expenseAmount').fill('25');
+  await page.locator('#expenseSendTo').fill('Demo shop');
+  await page.locator('#expenseFromAccount').fill('Demo cash');
+  await page.locator('#expenseReason').fill('Browser smoke save');
+  await page.locator('#expenseForm button[type=submit]').click();
+  await page.locator('#expenseDialog[open]').waitFor({state:'hidden',timeout:15000});
+  await page.locator('#expenseRows tr').filter({hasText:'Browser smoke save'}).waitFor({timeout:15000});
+  assert.equal(requests.filter(x=>x==='createExpense').length,1);
+  assert.deepEqual(errors,[]);
+  console.log('PASS desktop home, paid calculations, comparison, sorting, filters and simulated save/refresh');
+  await context.close();
+  run=await setup({width:390,height:844},permissions,'mobile');({page,context,errors}=run);
+  await checkWidth(page,'Mobile home');
+  await page.screenshot({path:path.join(out,'mobile-home.png'),fullPage:true});
+  await page.locator('.finance-spend button').click();
+  await page.locator('#expenseMobileCards .expense-compact-record').first().waitFor();
+  assert((await page.locator('#expenseMobileCards .expense-compact-record').first().innerText()).includes('Newest groceries'));
+  await page.locator('#expenseMobileCards .expense-compact-record summary').first().click();
+  assert(await page.locator('#expenseMobileCards .expense-compact-record[open]').count()===1);
+  await checkWidth(page,'Mobile expense');
+  await page.screenshot({path:path.join(out,'mobile-expenses.png'),fullPage:true});
+  await page.locator('#expenseCardMode').click();
+  assert(await page.locator('#expenseMobileCards .expense-mobile-card').count()===3);
+  assert.deepEqual(errors,[]);
+  console.log('PASS mobile responsive layout, compact expansion and card mode');
+  await context.close();
+  run=await setup({width:390,height:844},['EXPENSES'],'limited');({page,context,errors}=run);
+  assert(!await page.locator('#financeNetCard').isVisible());
+  assert(!await page.locator('.finance-income').isVisible());
+  assert(!await page.locator('.finance-target').isVisible());
+  assert.equal(await page.locator('#monthIncome').textContent(),'—');
+  assert(!(await page.locator('#activityList').innerText()).includes('Private income demo'));
+  await page.evaluate(()=>{document.getElementById('globalSearch').value='Private income';renderGlobalSearch();});
+  assert(!(await page.locator('#globalSearchResults').textContent()).includes('Private income demo'));
+  assert.deepEqual(errors,[]);
+  console.log('PASS limited member home and search do not reveal hidden financial data');
+  await context.close();
+ }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

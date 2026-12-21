@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.84";
+const FRONTEND_VERSION = "1.0.85";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -501,6 +501,10 @@ function init() {
   loadSavedUsername();
   $("todayLabel").textContent = now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
   $("expenseMonth").value = currentMonth();
+  $("expenseAnalysisMonth").value=currentMonth();
+  $("expenseAnalysisMonth").max=currentMonth();
+  $("expenseAnalysisYear").value=todayIso().slice(0,4);
+  $("expenseAnalysisYear").max=todayIso().slice(0,4);
   $("expensePrintFrom").value = currentMonth() + "-01";
   $("expensePrintTo").value = todayIso();
   $("incomeMonth").value = currentMonth();
@@ -1394,6 +1398,9 @@ function bindFilters() {
   $("expenseResetFilters").addEventListener("click", resetExpenseFilters);
   $("expenseCompactMode").addEventListener("click", function(){setExpenseMobileMode("compact");});
   $("expenseCardMode").addEventListener("click", function(){setExpenseMobileMode("cards");});
+  $("expensePeriodAnalysis").addEventListener("toggle",renderExpensePeriodAnalysis);
+  ["expenseAnalysisMode","expenseAnalysisMonth","expenseAnalysisYear"].forEach(function(id){$(id).addEventListener("change",renderExpensePeriodAnalysis);});
+  $("printExpenseAnalysis").addEventListener("click",printExpensePeriodAnalysis);
   $("majorPlanStatusFilter").addEventListener("input", renderMajorPlans);
   $("recurringStatusFilter").addEventListener("input", renderRecurringExpenses);
   $("recurringSearch").addEventListener("input", recurringSearchRender);
@@ -2782,6 +2789,7 @@ function renderExpenses() {
   $("expenseTotals").innerHTML='<span class="total-pill">'+plural(items.length,"entry","entries")+'</span><span class="total-pill">Paid '+h(money(paidTotal))+'</span>'+(planned.length?'<span class="total-pill planned">Preplanned '+h(money(plannedTotal))+'</span>':'');
   renderExpenseMemberAnalytics(items);
   renderExpenseOverview(items);
+  renderExpensePeriodAnalysis();
   renderExpenseSettlements();
   $("expenseRows").innerHTML=items.map(function(item){return item.id===state.inlineExpenseId?renderInlineExpenseRow(item):renderExpenseDisplayRow(item);}).join("");
   renderExpenseMobileRecords(items);
@@ -2837,6 +2845,106 @@ function renderExpenseOverview(items) {
   $("expenseTimelineTitle").textContent=month?"By day":"By month";
   $("expenseTimelineChart").innerHTML=points.length?points.map(function(point){const label=month?Number(point.key):new Date(point.key+"-01T00:00:00").toLocaleDateString("en-IN",{month:"short",year:"2-digit"});return '<div class="timeline-column" title="'+h(label+" · "+money(point.total))+'"><span class="timeline-value">'+h(money(point.total))+'</span><i><b style="height:'+Math.max(5,point.total/max*100).toFixed(2)+'%"></b></i><small>'+h(label)+'</small></div>';}).join(""):'<p class="chart-empty">Paid expenditure will appear here by date.</p>';
 }
+// Period analysis uses only the paid expense records already returned to this account.
+// Dates are compared as validated local calendar strings (no UTC/time-zone shifts).
+function expenseAnalysisDate(value) {
+  const date=String(value||"").slice(0,10),m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if(!m)return "";
+  const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]);
+  return y>=1900&&mo>=1&&mo<=12&&d>=1&&d<=expenseAnalysisMonthDays(y,mo)?date:"";
+}
+function expenseAnalysisMonthDays(year,month) {return [31,year%4===0&&(year%100!==0||year%400===0)?29:28,31,30,31,30,31,31,30,31,30,31][month-1]||0;}
+function expenseAnalysisIso(year,month,day) {return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+function expenseAnalysisRanges(mode,selection,today) {
+  today=expenseAnalysisDate(today);if(!today)return null;
+  const yearly=mode==="year",valid=yearly?/^\d{4}$/:/^\d{4}-(0[1-9]|1[0-2])$/;
+  if(!valid.test(selection))return null;
+  const y=Number(selection.slice(0,4)),mo=yearly?1:Number(selection.slice(5,7)),todayYear=Number(today.slice(0,4)),todayMonth=Number(today.slice(5,7)),todayDay=Number(today.slice(8,10));
+  if(y<1901||y>todayYear||(!yearly&&selection>today.slice(0,7)))return null;
+  const partial=yearly?y===todayYear:selection===today.slice(0,7);
+  const previousYear=yearly?y-1:mo===1?y-1:y,previousMonth=yearly?1:mo===1?12:mo-1;
+  const endMonth=yearly?(partial?todayMonth:12):mo;
+  const previousEndMonth=yearly?endMonth:previousMonth;
+  const endDay=partial?todayDay:expenseAnalysisMonthDays(y,endMonth);
+  const previousEndDay=partial?Math.min(todayDay,expenseAnalysisMonthDays(previousYear,previousEndMonth)):expenseAnalysisMonthDays(previousYear,previousEndMonth);
+  return {yearly:yearly,partial:partial,current:{from:expenseAnalysisIso(y,mo,1),to:expenseAnalysisIso(y,endMonth,endDay)},previous:{from:expenseAnalysisIso(previousYear,previousMonth,1),to:expenseAnalysisIso(previousYear,previousEndMonth,previousEndDay)},months:yearly?endMonth:0};
+}
+function buildExpensePeriodAnalysis(records,ranges) {
+  if(!ranges)return null;
+  const totals={current:0,previous:0,currentCount:0,previousCount:0},categories=new Map();
+  const months=Array.from({length:ranges.months},function(_,i){return {name:String(i+1).padStart(2,"0"),current:0,previous:0};});
+  let invalid=0;
+  records.forEach(function(item){
+    if(item.status!=="PAID")return;
+    const date=expenseAnalysisDate(item.date),raw=item.amount,amount=Number(raw);
+    if(!date||raw===null||raw===undefined||String(raw).trim()===""||!Number.isFinite(amount)||!Number.isSafeInteger(Math.round(amount*100))){invalid++;return;}
+    const side=date>=ranges.current.from&&date<=ranges.current.to?"current":date>=ranges.previous.from&&date<=ranges.previous.to?"previous":"";
+    if(!side)return;
+    const cents=Math.round(amount*100),category=String(item.category||"").trim()||"Uncategorised";
+    totals[side]+=cents;totals[side+"Count"]++;
+    if(!categories.has(category))categories.set(category,{name:category,current:0,previous:0});
+    categories.get(category)[side]+=cents;
+    if(ranges.yearly){const row=months[Number(date.slice(5,7))-1];if(row)row[side]+=cents;}
+  });
+  const rows=Array.from(categories.values()).sort(function(a,b){return b.current-a.current||b.previous-a.previous||a.name.localeCompare(b.name);});
+  return {ranges:ranges,totals:totals,categories:rows,months:months,invalid:invalid};
+}
+function expenseAnalysisDelta(current,previous) {
+  return {amount:current-previous,percent:previous>0?(current-previous)/previous*100:null};
+}
+function expenseAnalysisMoney(cents) {return money(cents/100);}
+function expenseAnalysisChange(current,previous) {
+  const change=expenseAnalysisDelta(current,previous),amount=change.amount;
+  return (amount>0?"+":"")+expenseAnalysisMoney(amount)+(change.percent===null?"":" ("+(change.percent>0?"+":"")+change.percent.toFixed(1)+"%)");
+}
+function expenseAnalysisRangeLabel(range) {return formatEnglishDate(range.from)+" – "+formatEnglishDate(range.to);}
+function expenseAnalysisMonthLabel(value) {return new Date(2000,Number(value)-1,1).toLocaleDateString("en-IN",{month:"short"});}
+function expenseAnalysisTableMarkup(rows,label,monthRows) {
+  const body=rows.map(function(row){
+    const name=monthRows?expenseAnalysisMonthLabel(row.name):row.name;
+    const tone=row.current>row.previous?"increase":row.current<row.previous?"decrease":"";
+    return '<tr><th scope="row">'+h(name)+'</th><td>'+h(expenseAnalysisMoney(row.current))+'</td><td>'+h(expenseAnalysisMoney(row.previous))+'</td><td class="'+tone+'">'+h(expenseAnalysisChange(row.current,row.previous))+'</td></tr>';
+  }).join("");
+  return '<table class="expense-comparison-table"><caption>'+h(label)+'</caption><thead><tr><th scope="col">'+(monthRows?"Month":"Category")+'</th><th scope="col">Selected</th><th scope="col">Previous</th><th scope="col">Change</th></tr></thead><tbody>'+(body||'<tr><td colspan="4">No paid records in either comparison period.</td></tr>')+'</tbody></table>';
+}
+function getExpensePeriodAnalysis() {
+  if(!state.data)return null;
+  const yearly=$("expenseAnalysisMode").value==="year",selection=yearly?$("expenseAnalysisYear").value:$("expenseAnalysisMonth").value;
+  const ranges=expenseAnalysisRanges(yearly?"year":"month",selection,todayIso());
+  return ranges?buildExpensePeriodAnalysis((state.data.expenses||[]).map(normalizeExpense),ranges):null;
+}
+function expenseAnalysisCardsMarkup(result) {
+  const t=result.totals;
+  return '<div class="expense-comparison-kpi"><small>Selected period paid</small><strong>'+h(expenseAnalysisMoney(t.current))+'</strong><span>'+h(plural(t.currentCount,"entry","entries"))+'</span></div><div class="expense-comparison-kpi"><small>Previous period paid</small><strong>'+h(expenseAnalysisMoney(t.previous))+'</strong><span>'+h(plural(t.previousCount,"entry","entries"))+'</span></div><div class="expense-comparison-kpi"><small>Change in recorded spending</small><strong class="'+(t.current>t.previous?"increase":t.current<t.previous?"decrease":"")+'">'+h(expenseAnalysisChange(t.current,t.previous))+'</strong><span>'+(t.previous>0?"Compared with previous period":"Percentage unavailable: no positive baseline")+'</span></div>';
+}
+function expenseAnalysisNotice(result) {
+  return "Paid records available to this account only. Preplanned expenses and other register filters are excluded from this comparison."+(result.ranges.partial?" Current period is to date; previous period uses the matching calendar cutoff (or its last day).":" Both periods are complete calendar periods.")+(result.invalid?" "+plural(result.invalid,"paid record")+" with invalid date or amount excluded.":"");
+}
+function renderExpensePeriodAnalysis() {
+  if(!state.data||!$("expensePeriodAnalysis").open)return;
+  const yearly=$("expenseAnalysisMode").value==="year";
+  $("expenseAnalysisMonthField").classList.toggle("hidden",yearly);
+  $("expenseAnalysisYearField").classList.toggle("hidden",!yearly);
+  $("expenseAnalysisMonth").max=currentMonth();
+  $("expenseAnalysisYear").max=todayIso().slice(0,4);
+  const result=getExpensePeriodAnalysis(),content=$("expensePeriodContent");
+  $("printExpenseAnalysis").disabled=!result;
+  if(!result){content.innerHTML='<p class="chart-empty">Choose a valid current or past month or calendar year.</p>';return;}
+  content.innerHTML='<div class="expense-comparison-periods"><span><b>Selected:</b> '+h(expenseAnalysisRangeLabel(result.ranges.current))+'</span><span><b>Previous:</b> '+h(expenseAnalysisRangeLabel(result.ranges.previous))+'</span></div><div class="expense-comparison-kpis">'+expenseAnalysisCardsMarkup(result)+'</div>'+(yearly?'<div class="expense-comparison-scroll" tabindex="0" aria-label="Month comparison">'+expenseAnalysisTableMarkup(result.months,"Month-by-month comparison",true)+'</div>':'')+'<div class="expense-comparison-scroll" tabindex="0" aria-label="Category comparison">'+expenseAnalysisTableMarkup(result.categories,"Category comparison",false)+'</div><p class="expense-comparison-note">'+h(expenseAnalysisNotice(result))+'</p>';
+}
+function printExpensePeriodAnalysis() {
+  if(!state.data)return;
+  const result=getExpensePeriodAnalysis();if(!result)return toast("Select a valid month or year first.","error");
+  const win=window.open("","familyExpenseAnalysis","width=1000,height=750");
+  if(!win)return toast("Allow pop-ups to open the expenditure comparison report.","error");
+  const family=(state.data.settings&&state.data.settings.familyName)||"Our Family Hub";
+  const report='<main><h1>'+h(family)+' · Expenditure comparison</h1><p class="period"><b>Selected:</b> '+h(expenseAnalysisRangeLabel(result.ranges.current))+'<br><b>Previous:</b> '+h(expenseAnalysisRangeLabel(result.ranges.previous))+'</p><div class="expense-comparison-kpis">'+expenseAnalysisCardsMarkup(result)+'</div>'+(result.ranges.yearly?expenseAnalysisTableMarkup(result.months,"Month-by-month comparison",true):"")+expenseAnalysisTableMarkup(result.categories,"Category comparison",false)+'<p class="note">'+h(expenseAnalysisNotice(result))+'</p></main>';
+  win.document.open();
+  win.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Family expenditure comparison</title><style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#25243b;background:#f6f6fa;margin:0}main{max-width:900px;margin:auto;padding:20px;background:white}h1{font-size:21px;color:#43349b;margin:0 0 9px}.period{line-height:1.6}.expense-comparison-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.expense-comparison-kpi{padding:8px;border:1px solid #dcd8eb;border-radius:7px;overflow-wrap:anywhere}.expense-comparison-kpi small,.expense-comparison-kpi strong,.expense-comparison-kpi span{display:block}.expense-comparison-kpi strong{font-size:14px;margin:4px 0}.expense-comparison-kpi span,.note{font-size:10px;color:#555}table{width:100%;border-collapse:collapse;margin:12px 0;table-layout:fixed}caption{text-align:left;font-size:14px;font-weight:bold;margin:8px 0}th,td{border:1px solid #dcd8eb;padding:6px;text-align:right;overflow-wrap:anywhere}th:first-child,td:first-child{text-align:left}thead{background:#eae6fa;display:table-header-group}tbody tr:nth-child(even){background:#f4f2fa}tr{break-inside:avoid}.increase{color:#8c2439}.decrease{color:#176541}.actions{display:flex;justify-content:flex-end;padding:10px;gap:8px}.actions button{padding:8px 14px;cursor:pointer}@media print{body{background:white}main{padding:0;max-width:none}.actions{display:none}.expense-comparison-kpis{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><div class="actions"><button type="button" onclick="window.print()">Print / Save PDF</button><button type="button" onclick="window.close()">Close</button></div>'+report+'</body></html>');
+  win.document.close();
+  try{win.opener=null;}catch(error){}
+}
+
 function expenseBalanceTransfers() {
   const balances={}; (state.data.members||[]).forEach(function(member){balances[member.id]=0;});
   (state.data.expenses||[]).map(normalizeExpense).filter(function(item){return item.status==="PAID"&&["EQUAL","CUSTOM"].indexOf(item.splitMethod)>=0;}).forEach(function(item){

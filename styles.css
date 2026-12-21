@@ -2293,3 +2293,16 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
   .finance-card strong { font-size:clamp(.82rem,3.6vw,1.04rem); }
   .finance-card em { font-size:.65rem; }
 }
+
+/* Release audit: keep decorative artwork within the hero and the navigation at its intended width. */
+.premium-ui .hero-card { overflow:hidden; }
+#sidebar { overflow:hidden; }
+#sidebar .main-nav { min-height:0; flex:1 1 auto; align-content:start; overflow-x:hidden; overflow-y:auto; }
+#sidebar .sidebar-brand,#sidebar .sidebar-quote,#sidebar .logout-button { flex-shrink:0; }
+@media(min-width:901px) {
+  #sidebar { left:0; right:auto; width:248px; min-width:248px; max-width:248px; }
+}
+@media(max-width:900px) {
+  #sidebar { width:min(286px,86vw); min-width:min(286px,86vw); max-width:min(286px,86vw); z-index:4900; }
+  #sidebarShade.show { z-index:4890; }
+}

@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.82";
+const FRONTEND_VERSION = "1.0.86";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -11,9 +11,12 @@ const ALLOWED_IDLE_TIMEOUT_MINUTES = [5, 15, 30, 60, 120];
 const KEEP_ALIVE_INTERVAL_MS = 2 * 60 * 1000;
 const EXPENSE_COLUMN_WIDTHS_KEY = "familyDashboardExpenseColumnWidthsV5";
 const LAST_EXPENSE_ACCOUNT_KEY = "familyDashboardLastExpenseAccount";
+const EXPENSE_DETAIL_FILTER_IDS = ["expenseStatusFilter","expenseMemberFilter","expenseCategoryFilter","expenseSubcategoryFilter","expenseMajorPlanFilter","expenseSendToFilter","expenseAccountFilter","expenseSearch"];
 const state = {
   token: sessionStorage.getItem(SESSION_TOKEN_KEY) || "",
   data: null,
+  dataStale: false,
+  lastDataSync: null,
   view: "home",
   calendarCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   pendingPhoto: null,
@@ -38,6 +41,7 @@ const state = {
   lastKeepAliveAt: 0,
   stickyResize: null,
   inlineExpenseId: "",
+  expenseMobileMode: "compact",
   inlineRecurringId: "",
   recurringEditAll: false,
   categoryDraft: [],
@@ -497,6 +501,10 @@ function init() {
   loadSavedUsername();
   $("todayLabel").textContent = now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
   $("expenseMonth").value = currentMonth();
+  $("expenseAnalysisMonth").value=currentMonth();
+  $("expenseAnalysisMonth").max=currentMonth();
+  $("expenseAnalysisYear").value=todayIso().slice(0,4);
+  $("expenseAnalysisYear").max=todayIso().slice(0,4);
   $("expensePrintFrom").value = currentMonth() + "-01";
   $("expensePrintTo").value = todayIso();
   $("incomeMonth").value = currentMonth();
@@ -513,6 +521,9 @@ function init() {
   bindSessionSafety();
   localStorage.removeItem(SESSION_TOKEN_KEY);
   $("repairSessionButton").addEventListener("click", repairBrowserSession);
+  $("refreshDashboardButton").addEventListener("click", retryDashboardRefresh);
+  window.addEventListener("online", renderDataStatus);
+  window.addEventListener("offline", renderDataStatus);
   const configured = CONFIG.API_URL && CONFIG.API_URL !== PLACEHOLDER_URL && /^https:\/\/script\.google\.com\//.test(CONFIG.API_URL);
   if (!configured) {
     state.backendVersion = "Not connected";
@@ -556,13 +567,17 @@ function renderVersionLabels() {
 
 async function restoreSession() {
   showLoading("Opening your family dashboard…");
+  const token = state.token;
   try {
-    state.data = normalizeBootstrapData(await api("bootstrap", {}));
+    const data = await api("bootstrap", {});
+    if (!token || token !== state.token) return;
+    state.data = normalizeBootstrapData(data);
+    noteDataSync();
     showApp();
   } catch (error) {
-    clearLocalSession();
+    if (token === state.token) { clearLocalSession();
     showLogin();
-    toast(error.message || "Please sign in again.", "error");
+    toast(error.message || "Please sign in again.", "error"); }
   } finally { hideLoading(); }
 }
 
@@ -624,7 +639,8 @@ function stopIdleTimer() { if (state.idleTimer) clearTimeout(state.idleTimer); s
 
 function clearLocalSession() {
   stopIdleTimer();
-  state.token = ""; state.data = null; state.stickyView = "active"; state.lastKeepAliveAt = 0;
+  state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
+  refreshPromise = null; state.stickyView = "active"; state.lastKeepAliveAt = 0;
   state.lastActivityResetAt = 0;
   sessionStorage.removeItem(SESSION_TOKEN_KEY);
   localStorage.removeItem(SESSION_TOKEN_KEY);
@@ -673,10 +689,25 @@ async function repairBrowserSession() {
   clearLocalSession();
   if (username && $("rememberUsername").checked) localStorage.setItem(SAVED_USERNAME_KEY, username);
   try {
-    if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(function (key) { return caches.delete(key); })); }
-    if (navigator.serviceWorker) { const registrations = await navigator.serviceWorker.getRegistrations(); await Promise.all(registrations.map(function (registration) { return registration.unregister(); })); }
+    await repairMyFamilyShell();
   } catch (error) { /* refresh below still repairs the page assets */ }
   const url = new URL(window.location.href); url.searchParams.set("fresh", String(Date.now())); window.location.replace(url.toString());
+}
+async function repairMyFamilyShell() {
+  // CacheStorage and worker registrations are shared by all apps on this origin.
+  const scope = new URL("./", window.location.href).href;
+  const tasks = [];
+  if (window.caches) tasks.push(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (key) {
+      return key.startsWith("myfamily-shell-");
+    }).map(function (key) { return caches.delete(key); }));
+  }));
+  if (navigator.serviceWorker) tasks.push(navigator.serviceWorker.getRegistrations().then(function (registrations) {
+    return Promise.all(registrations.filter(function (registration) {
+      return registration.scope === scope;
+    }).map(function (registration) { return registration.unregister(); }));
+  }));
+  return Promise.allSettled(tasks);
 }
 function loadSavedUsername() { const saved = localStorage.getItem(SAVED_USERNAME_KEY) || ""; $("loginUsername").value = saved; $("rememberUsername").checked = !!saved || $("rememberUsername").checked; }
 function normalizeBootstrapData(data) { const result = data || {}; ["members","familyPeople","expenses","recurringExpenses","settlements","majorPlans","majorPlanPhases","income","targets","importantDates","odiaFestivals","traditionGuides","photos","experiences","diary","stickyNotes","quickExpenseLinks"].forEach(function (key) { if (!Array.isArray(result[key])) result[key] = []; }); if (!result.settings) result.settings = {}; if (!Array.isArray(result.expenseCategories) || !result.expenseCategories.length) result.expenseCategories = fallbackExpenseCategories(); return result; }
@@ -1361,6 +1392,15 @@ function bindFilters() {
   const expenseSearchRender = debounce(renderExpenses, 120), recurringSearchRender=debounce(renderRecurringExpenses,120), incomeSearchRender = debounce(renderIncome, 120), dateSearchRender = debounce(renderDates, 120), photoSearchRender = debounce(renderPhotos, 120), experienceSearchRender = debounce(renderExperiences, 120), diarySearchRender = debounce(renderDiary, 120), familySearchRender = debounce(renderFamilyTree, 120), globalSearchRender = debounce(renderGlobalSearch, 120), odiaFestivalSearchRender=debounce(renderOdiaFestivalYearbook,120);
   ["expenseMonth", "expenseStatusFilter", "expenseMemberFilter", "expenseCategoryFilter", "expenseSubcategoryFilter", "expenseMajorPlanFilter", "expenseSendToFilter", "expenseAccountFilter"].forEach(function (id) { $(id).addEventListener("input", renderExpenses); });
   $("expenseSearch").addEventListener("input", expenseSearchRender);
+  $("expenseSort").addEventListener("change", renderExpenses);
+  $("expenseThisMonth").addEventListener("click", function(){setExpensePeriod(currentMonth());});
+  $("expenseAllDates").addEventListener("click", function(){setExpensePeriod("");});
+  $("expenseResetFilters").addEventListener("click", resetExpenseFilters);
+  $("expenseCompactMode").addEventListener("click", function(){setExpenseMobileMode("compact");});
+  $("expenseCardMode").addEventListener("click", function(){setExpenseMobileMode("cards");});
+  $("expensePeriodAnalysis").addEventListener("toggle",renderExpensePeriodAnalysis);
+  ["expenseAnalysisMode","expenseAnalysisMonth","expenseAnalysisYear"].forEach(function(id){$(id).addEventListener("change",renderExpensePeriodAnalysis);});
+  $("printExpenseAnalysis").addEventListener("click",printExpensePeriodAnalysis);
   $("majorPlanStatusFilter").addEventListener("input", renderMajorPlans);
   $("recurringStatusFilter").addEventListener("input", renderRecurringExpenses);
   $("recurringSearch").addEventListener("input", recurringSearchRender);
@@ -1486,9 +1526,9 @@ function bindActions() {
     if (action === "regenerate-quick-expense-link") regenerateQuickExpenseLink(id);
     if (action === "edit-family-person") editFamilyPerson(id);
     if (action === "delete-family-person") confirmDelete("deleteFamilyPerson", id, "Delete this person from the family tree? Photos saved only for this record will be moved to Trash.");
-    if (action === "filter-expense-member") { $("expenseMemberFilter").value=id; renderExpenses(); $("expenseTable").scrollIntoView({behavior:"smooth",block:"start"}); }
+    if (action === "filter-expense-member") { $("expenseMemberFilter").value=id; renderExpenses(); scrollToExpenseRecords(); }
     if (action === "quick-filter-expense-member") { $("expenseMemberFilter").value=id||""; renderExpenses(); }
-    if (action === "filter-expense-category") { $("expenseCategoryFilter").value=button.dataset.category||""; renderExpenses(); $("expenseTable").scrollIntoView({behavior:"smooth",block:"start"}); }
+    if (action === "filter-expense-category") { $("expenseCategoryFilter").value=button.dataset.category||""; renderExpenses(); scrollToExpenseRecords(); }
     if (action === "toggle-expense-section") toggleExpenseSection(button);
     if (action === "open-expense-settlement") openExpenseSettlementDialog(button.dataset.from,button.dataset.to,button.dataset.amount);
     if (action === "delete-expense-settlement") confirmDelete("deleteSettlement", id, "Remove this settlement record? The shared-expense balance will be recalculated.");
@@ -1688,6 +1728,7 @@ function completeLogin(result, identifier) {
   if ($("rememberUsername").checked) localStorage.setItem(SAVED_USERNAME_KEY, identifier); else localStorage.removeItem(SAVED_USERNAME_KEY);
   state.token = result.token;
   state.data = normalizeBootstrapData(result.bootstrap);
+  noteDataSync();
   sessionStorage.setItem(SESSION_TOKEN_KEY, state.token);
   localStorage.removeItem(SESSION_TOKEN_KEY);
   state.lastKeepAliveAt = Date.now();
@@ -2194,7 +2235,7 @@ async function saveQuickExpenseLink(event) {
     defaultMajorPlanId:$("quickExpenseDefaultPlan").value,
     maxAmount:Number($("quickExpenseMaxAmount").value)
   },"Quick expenditure link saved.","quickExpenseLinkDialog","Creating private quick-entry link…");
-  if(result){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===result.id;});if(item)await copyText(quickExpenseLinkUrl(item),"Link copied. Share it only with the travellers who should add expenses.");}
+  if(result&&!state.dataStale&&state.data){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===result.id;});if(item)await copyText(quickExpenseLinkUrl(item),"Link copied. Share it only with the travellers who should add expenses.");}
 }
 function editQuickExpenseLink(id) {
   const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});
@@ -2206,6 +2247,7 @@ async function copyText(text,message) {
   catch(error){window.prompt("Copy this private link:",text);}
 }
 function copyQuickExpenseLink(id) {
+  if (state.dataStale) return toast("Refresh the register before copying a private link.", "error");
   const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});
   if(item)copyText(quickExpenseLinkUrl(item),"Quick expenditure link copied.");
 }
@@ -2217,7 +2259,7 @@ async function toggleQuickExpenseLink(id,active) {
 async function regenerateQuickExpenseLink(id) {
   if(!window.confirm("Replace this private link? The old link will immediately stop working."))return;
   const result=await mutate("regenerateQuickExpenseLink",{id:id},"A new private link was generated.",null,"Replacing the private quick-entry link…");
-  if(result){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});if(item)copyText(quickExpenseLinkUrl(item),"New link copied. The previous link no longer works.");}
+  if(result&&!state.dataStale&&state.data){const item=(state.data.quickExpenseLinks||[]).find(function(link){return link.id===id;});if(item)copyText(quickExpenseLinkUrl(item),"New link copied. The previous link no longer works.");}
 }
 function quickExpenseLinkStatus(item) {
   const now=Date.now(),from=new Date(item.validFrom||0).getTime(),until=item.validUntil?new Date(item.validUntil).getTime():Infinity;
@@ -2237,7 +2279,7 @@ function renderQuickExpenseLinks() {
 }
 async function refreshOdiaCalendarNow() {
   const result=await mutate("refreshOdiaFestivals",{},"Odia calendar refreshed.",null,"Downloading and calculating Odia calendar dates…");
-  if(!result)return;
+  if(!result||state.dataStale)return;
   const festival=result.festival&&result.festival.count!==undefined?result.festival.count:state.data.odiaFestivals.length;
   const personal=result.personal&&result.personal.created!==undefined?result.personal.created:0;
   if(result.errors&&result.errors.length)toast("Refresh completed with cached fallback: "+result.errors.join(" "),"error");
@@ -2254,27 +2296,78 @@ async function organizeDriveNow() {
   if (result.warnings && result.warnings.length) toast("Organization completed with " + plural(result.warnings.length, "item") + " needing a manual check.", "error");
 }
 
+function noteDataSync() {
+  state.dataStale = false;
+  state.lastDataSync = new Date();
+  renderDataStatus();
+}
+function renderDataStatus() {
+  const badge = $("dashboardSyncStatus"), banner = $("dashboardRefreshNotice");
+  if (!badge || !banner) return;
+  const offline = navigator.onLine === false;
+  const stale = state.dataStale;
+  badge.textContent = offline ? "Offline" : stale ? "Refresh needed" : state.lastDataSync ? "Data loaded" : "Not loaded";
+  badge.classList.toggle("needs-refresh", offline || stale);
+  badge.title = state.lastDataSync ? "Last loaded: " + state.lastDataSync.toLocaleString("en-IN") : "No data loaded yet";
+  banner.classList.toggle("hidden", !state.data || (!offline && !stale));
+  $("dashboardRefreshMessage").textContent = offline
+    ? "Internet connection unavailable. Displayed data may be out of date. Reconnect before saving."
+    : "Displayed data may be out of date. Refresh the register before making another change.";
+  $("refreshDashboardButton").disabled = offline;
+}
+async function retryDashboardRefresh() {
+  if (!state.token || navigator.onLine === false) return;
+  showLoading("Refreshing family records…");
+  try { await refreshData(); toast("Family records refreshed.", "success"); }
+  catch (error) { if (!handleSessionError(error)) toast("Refresh failed. Please try again when the connection is available.", "error"); }
+  finally { hideLoading(); }
+}
 async function mutate(action, payload, successMessage, closeId, loadingMessage) {
+  if (state.dataStale || navigator.onLine === false) {
+    renderDataStatus();
+    toast("Refresh your records after reconnecting before making another change.", "error");
+    return null;
+  }
+  const token = state.token;
   showLoading(loadingMessage || "Saving changes…");
   try {
     const result = await api(action, payload);
+    if (!token || token !== state.token || !state.data) return null;
     if (closeId && $(closeId).open) $(closeId).close();
-    await refreshData();
-    toast(successMessage || (result && result.message) || "Saved.", "success");
+    try {
+      await refreshData();
+      toast(successMessage || (result && result.message) || "Saved.", "success");
+    } catch (error) {
+      if (token !== state.token || handleSessionError(error)) return null;
+      state.dataStale = true;
+      renderDataStatus();
+      toast("Saved on the server. Refresh the register; do not submit the same change again.", "success");
+    }
     return result;
-  } catch (error) { if (!handleSessionError(error)) toast(friendlyApiError(error), "error"); return null; }
-  finally { hideLoading(); }
+  } catch (error) {
+    if (token === state.token && !handleSessionError(error)) {
+      const message = friendlyApiError(error);
+      toast(/too long|timed out/i.test(message) ? message + " The request may already have saved. Refresh and check before retrying." : message, "error");
+      if (/too long|timed out/i.test(message)) { state.dataStale = true; renderDataStatus(); }
+    }
+    return null;
+  } finally { hideLoading(); }
 }
 async function refreshData() {
   if (refreshPromise) return refreshPromise;
-  refreshPromise=(async function(){
-    state.data=normalizeBootstrapData(await api("bootstrap",{}));
+  const token = state.token;
+  const operation = (async function(){
+    const data = await api("bootstrap",{});
+    if (!token || token !== state.token) throw new Error("Session changed during refresh.");
+    state.data = normalizeBootstrapData(data);
     renderVersionLabels();
     renderAll();
+    noteDataSync();
     return state.data;
   })();
-  try { return await refreshPromise; }
-  finally { refreshPromise=null; }
+  refreshPromise = operation;
+  try { return await operation; }
+  finally { if (refreshPromise === operation) refreshPromise = null; }
 }
 async function confirmDelete(action, id, message) { if (window.confirm(message)) await mutate(action, { id: id }, "Deleted."); }
 
@@ -2328,7 +2421,7 @@ function renderOdiaMappingList(item) {
 async function saveOdiaReminderMapping(event) {
   event.preventDefault(); if(!state.odiaMappingDateId)return;
   const result=await mutate("saveOdiaReminderMapping",{id:$("odiaMappingId").value,dateId:state.odiaMappingDateId,odiaYear:$("odiaMappingYear").value.trim(),gregorianDate:$("odiaMappingGregorianDate").value,sourceNote:$("odiaMappingSourceNote").value.trim()},"Verified Odia Panjika date saved.",null,"Saving verified Panjika date…");
-  if(result){const item=state.data.importantDates.find(function(entry){return entry.id===state.odiaMappingDateId;});if(item)renderOdiaMappingList(item);$("odiaMappingForm").reset();}
+  if(result){if(!state.dataStale){const item=state.data.importantDates.find(function(entry){return entry.id===state.odiaMappingDateId;});if(item)renderOdiaMappingList(item);}$("odiaMappingForm").reset();}
 }
 async function deleteOdiaReminderMapping(id) {
   if(!window.confirm("Delete this verified Odia Panjika year mapping?"))return;
@@ -2518,22 +2611,100 @@ function fillExpenseMemberFilter(select) { const current=select.value; select.in
 function renderRecipientChecks(selected) { if (!state.data) return; $("recipientChecks").innerHTML = state.data.members.map(function (m) { return '<label class="check-row"><input type="checkbox" name="dateRecipient" value="' + h(m.id) + '" ' + (selected.indexOf(m.id) >= 0 ? "checked" : "") + "> " + h(m.name) + "</label>"; }).join(""); }
 function renderRecurringRecipientChecks(selected) { if (!state.data) return; $("recurringRecipientChecks").innerHTML = state.data.members.map(function (m) { return '<label class="check-row"><input type="checkbox" name="recurringRecipient" value="' + h(m.id) + '" ' + (selected.indexOf(m.id) >= 0 ? "checked" : "") + "> " + h(m.name) + "</label>"; }).join(""); }
 
+// Home finance uses only records accessible to the account; never infer a hidden total.
+function familyFinanceCents(value) {
+  if(value===null||value===undefined||typeof value==="boolean"||String(value).trim()==="")return null;
+  const amount=Number(value),cents=Math.round(amount*100);
+  return Number.isFinite(amount)&&Number.isSafeInteger(cents)?cents:null;
+}
+function buildFamilyFinanceOverview(data,access,today) {
+  today=expenseAnalysisDate(today);if(!today)return null;
+  const monthStart=today.slice(0,7)+"-01",yearStart=today.slice(0,4)+"-01";
+  const end=new Date(today+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+30);
+  const dueEnd=end.toISOString().slice(0,10);
+  const result={today:today,dueEnd:dueEnd,invalid:0,income:null,spend:null,net:null,targets:null,due:null,monthExpenses:[]};
+  function summarize(records,expenses) {
+    const totals={month:0,year:0,count:0};
+    (records||[]).forEach(function(raw){
+      const item=expenses?normalizeExpense(raw):raw;
+      if(expenses&&item.status!=="PAID")return;
+      const date=expenseAnalysisDate(item.date),cents=familyFinanceCents(item.amount);
+      if(!date){result.invalid++;return;}
+      if(date<yearStart||date>today)return;
+      if(cents===null){result.invalid++;return;}
+      totals.year+=cents;
+      if(date>=monthStart){totals.month+=cents;totals.count++;if(expenses)result.monthExpenses.push(item);}
+    });return totals;
+  }
+  if(access.income)result.income=summarize(data.income,false);
+  if(access.expenses)result.spend=summarize(data.expenses,true);
+  if(result.income&&result.spend)result.net={month:result.income.month-result.spend.month,year:result.income.year-result.spend.year};
+  if(access.targets){
+    result.targets={goal:0,saved:0,count:0};
+    (data.targets||[]).forEach(function(item){
+      const goal=familyFinanceCents(item.targetAmount),saved=familyFinanceCents(item.currentAmount);
+      if(goal===null||goal<=0||saved===null||saved<0){result.invalid++;return;}
+      result.targets.goal+=goal;result.targets.saved+=saved;result.targets.count++;
+    });
+  }
+  if(access.expenses){
+    result.due={upcoming:0,upcomingCount:0,overdue:0,overdueCount:0};
+    (data.recurringExpenses||[]).forEach(function(item){
+      if(!recurringIsActive(item))return;
+      const date=expenseAnalysisDate(item.nextDueDate),amount=familyFinanceCents(item.estimatedAmount);
+      if(!date){result.invalid++;return;}
+      if(date>dueEnd)return;
+      if(amount===null||amount<0){result.invalid++;return;}
+      const side=date<today?"overdue":"upcoming";
+      result.due[side]+=amount;result.due[side+"Count"]++;
+    });
+  }
+  return result;
+}
+function renderFamilyFinanceOverview() {
+  const access={income:hasModuleAccess("INCOME"),expenses:hasModuleAccess("EXPENSES"),targets:hasModuleAccess("TARGETS")};
+  const result=buildFamilyFinanceOverview(state.data,access,todayIso());
+  const format=function(cents){return money(cents/100);};
+  const set=function(id,value){$(id).textContent=value;};
+  $("familyFinanceOverview").classList.toggle("hidden",!result||!(access.income||access.expenses||access.targets));
+  if(!result)return [];
+  set("familyFinancePeriod","Month to date · "+formatEnglishDate(result.today));
+  function renderFlow(flow,monthId,countId,yearId){
+    set(monthId,flow?format(flow.month):"—");
+    set(countId,flow?plural(flow.count,"entry","entries"):"");
+    set(yearId,flow?"Year to date: "+format(flow.year):"");
+  }
+  renderFlow(result.income,"monthIncome","monthIncomeCount","yearIncome");
+  renderFlow(result.spend,"monthSpend","monthExpenseCount","yearSpend");
+  $("financeNetCard").classList.toggle("hidden",!result.net);
+  set("financeNet",result.net?format(result.net.month):"—");
+  set("yearNet",result.net?"Year to date: "+format(result.net.year):"");
+  $("financeNet").classList.toggle("negative",!!result.net&&result.net.month<0);
+  $("financeNet").classList.toggle("positive",!!result.net&&result.net.month>0);
+  const target=result.targets,percentage=target&&target.goal?Math.round(target.saved/target.goal*100):0,pct=Math.max(0,Math.min(100,percentage));
+  set("targetProgress",target&&target.count?percentage+"%":"—");
+  set("targetCaption",target&&target.count?format(target.saved)+" / "+format(target.goal)+" · "+plural(target.count,"target"):(target?"No recorded targets":""));
+  $("financeGoalProgress").classList.toggle("hidden",!target||!target.count);
+  $("financeGoalProgress").setAttribute("aria-valuenow",String(pct));
+  $("financeGoalBar").style.width=pct+"%";
+  const due=result.due;
+  set("financeUpcomingDue",due?format(due.upcoming):"—");
+  set("financeDueCount",due?plural(due.upcomingCount,"payment")+" · estimated":"");
+  set("financeOverdue",due?"Overdue: "+format(due.overdue)+" ("+due.overdueCount+")":"");
+  $("financeOverdue").classList.toggle("negative",!!due&&due.overdueCount>0);
+  const notes=["Recorded entries only; not a bank balance."];
+  if(access.expenses)notes.push("Planned expenses excluded. Payment estimates use each active schedule’s next due date.");
+  if(result.invalid)notes.push(plural(result.invalid,"record")+" with invalid data excluded.");
+  set("familyFinanceNote",notes.join(" "));
+  return result.monthExpenses;
+}
+
 function renderHome() {
-  const prefix = currentMonth();
-  const monthExpenses = state.data.expenses.map(normalizeExpense).filter(function (x) { return String(x.date).slice(0,7) === prefix && x.status === "PAID"; });
-  const monthIncome = state.data.income.filter(function (x) { return String(x.date).slice(0,7) === prefix; });
-  const expenseTotal = monthExpenses.reduce(function (sum,x) { return sum + Number(x.amount || 0); }, 0);
-  const incomeTotal = monthIncome.reduce(function (sum,x) { return sum + Number(x.amount || 0); }, 0);
-  const targetTotal = state.data.targets.reduce(function (sum,x) { return sum + Number(x.targetAmount || 0); }, 0);
-  const targetSaved = state.data.targets.reduce(function (sum,x) { return sum + Number(x.currentAmount || 0); }, 0);
-  const targetPct = targetTotal ? Math.min(100, Math.round(targetSaved / targetTotal * 100)) : 0;
+  const monthExpenses=renderFamilyFinanceOverview();
   const upcoming = upcomingDates(30);
   const greetingParts = dateTimeParts(new Date()); let hour = Number(greetingParts.hour) || 0; if (String(greetingParts.dayPeriod).toUpperCase() === "PM" && hour < 12) hour += 12; if (String(greetingParts.dayPeriod).toUpperCase() === "AM" && hour === 12) hour = 0; const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   $("welcomeHeading").textContent = greeting + ", " + state.data.user.name.split(" ")[0] + ".";
   renderParentsPortrait();
-  $("monthSpend").textContent = money(expenseTotal); $("monthExpenseCount").textContent = plural(monthExpenses.length, "entry", "entries");
-  $("monthIncome").textContent = money(incomeTotal); $("monthIncomeCount").textContent = plural(monthIncome.length, "entry", "entries");
-  $("targetProgress").textContent = targetPct + "%"; $("targetCaption").textContent = state.data.targets.length ? plural(state.data.targets.length, "active target") : "No active targets";
   $("reminderCount").textContent = plural(state.data.importantDates.length, "reminder"); $("upcomingCount").textContent = upcoming.length + " in next 30 days"; $("photoCount").textContent = plural(state.data.photos.length, "photo"); $("experienceCount").textContent = plural(state.data.experiences.length, "story", "stories");
   renderFamilyMembers(); renderCategoryBars(monthExpenses); renderUpcoming(upcoming); renderActivity();
 }
@@ -2557,10 +2728,10 @@ function renderUpcoming(items) {
 }
 function renderActivity() {
   let items = [];
-  state.data.expenses.slice(0,4).forEach(function (x) { const expense=normalizeExpense(x); items.push({date:x.createdAt,icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned ":"")+money(x.amount)+" · "+expense.category+" · "+memberName(x.createdBy)}); });
-  state.data.income.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"↗",title:x.source,meta:money(x.amount)+" income · "+memberName(x.createdBy)}); });
-  state.data.photos.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"▧",title:x.title,meta:"Photo shared by "+memberName(x.uploadedBy)}); });
-  state.data.diary.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"☷",title:x.title,meta:"Diary by "+memberName(x.createdBy)}); });
+  if(hasModuleAccess("EXPENSES"))state.data.expenses.slice(0,4).forEach(function (x) { const expense=normalizeExpense(x); items.push({date:x.createdAt,icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned ":"")+money(x.amount)+" · "+expense.category+" · "+memberName(x.createdBy)}); });
+  if(hasModuleAccess("INCOME"))state.data.income.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"↗",title:x.source,meta:money(x.amount)+" income · "+memberName(x.createdBy)}); });
+  if(hasModuleAccess("PHOTOS"))state.data.photos.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"▧",title:x.title,meta:"Photo shared by "+memberName(x.uploadedBy)}); });
+  if(hasModuleAccess("DIARY"))state.data.diary.slice(0,3).forEach(function (x) { items.push({date:x.createdAt,icon:"☷",title:x.title,meta:"Diary by "+memberName(x.createdBy)}); });
   items.sort(function(a,b){return String(b.date).localeCompare(String(a.date));}); items=items.slice(0,7);
   $("activityList").classList.toggle("empty-block", !items.length); $("activityList").innerHTML = items.length ? items.map(function(x){return '<div class="activity-item"><span class="activity-icon">'+h(x.icon)+'</span><p><strong>'+h(x.title)+'</strong><br><small>'+h(x.meta)+'</small></p></div>';}).join("") : "Your family's latest additions will appear here.";
 }
@@ -2604,7 +2775,30 @@ function openMajorPlanReport(id,autoPrint) {
   reportWindow.document.write("<!doctype html><html><head><meta charset='utf-8'><title>"+h(plan.name)+" · Major Plan</title><style>@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{margin:0;background:#f3f1f8;color:#24243a;font:11px Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.report{max-width:1200px;margin:auto;padding:24px;background:#fff;min-height:100vh}.actions{position:sticky;top:0;display:flex;justify-content:flex-end;gap:8px;padding:8px;background:#fff;border-bottom:1px solid #ddd}.actions button{border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer}.print{background:#6752c7;color:white}h1{margin:5px 0;font-size:25px}.family{color:#6752c7;font-weight:800;letter-spacing:1px}.meta{color:#69697e}.status{display:inline-block;padding:4px 8px;border-radius:99px;background:#eeeafa;color:#554198;font-weight:800}.summary{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:16px 0}.summary span{padding:10px;border:1px solid #dedbe9;border-radius:10px;background:#f8f7fc}.summary small{display:block;color:#737287}.summary strong{display:block;margin-top:4px;font-size:15px}h2{margin:18px 0 8px;font-size:16px}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #dedde7;padding:6px;vertical-align:top;overflow-wrap:anywhere}th{background:#e9e4fb;text-transform:uppercase;font-size:9px}tbody tr:nth-child(even){background:#edf6ff}tr.planned{background:#fff7d7}.number{text-align:right}.notes{padding:10px;border-left:4px solid #6752c7;background:#f7f5ff}.foot{text-align:right;color:#858597;margin-top:12px}@media print{body{background:#fff}.report{padding:0;max-width:none}.actions{display:none}}</style></head><body><main class='report'><div class='actions'><button onclick='window.close()'>Close view</button><button class='print' onclick='window.print()'>Print project report</button></div><div class='family'>"+h(familyName)+" · MAJOR EXPENDITURE PLAN</div><h1>"+h(plan.name)+"</h1><p class='meta'><span class='status'>"+h(String(plan.status||"ACTIVE").toUpperCase())+"</span> · "+h(formatDate(plan.startDate))+" to "+h(formatDate(plan.targetDate))+" · Owner: "+h(plan.ownerId==="ALL"?"Whole family":memberName(plan.ownerId))+"</p>"+(plan.notes?"<p class='notes'>"+h(plan.notes)+"</p>":"")+"<section class='summary'><span><small>Proposed</small><strong>"+h(money(calc.budget))+"</strong></span><span><small>Paid actual</small><strong>"+h(money(calc.paid))+"</strong></span><span><small>Preplanned</small><strong>"+h(money(calc.planned))+"</strong></span><span><small>Remaining</small><strong>"+h(money(calc.remaining))+"</strong></span><span><small>Budget used</small><strong>"+h(calc.pct)+"%</strong></span></section><h2>Phase summary</h2><table><thead><tr><th>Sl.</th><th>Phase</th><th>Budget</th><th>Paid</th><th>Preplanned</th><th>Remaining</th></tr></thead><tbody>"+phaseRows+"</tbody></table><h2>Linked expenditure details</h2><table><thead><tr><th>Sl.</th><th>Date</th><th>Status</th><th>Phase</th><th>Category</th><th>Send to</th><th>From account</th><th>Reason</th><th>Amount</th></tr></thead><tbody>"+(expenseRows||"<tr><td colspan='9'>No linked expenditure yet.</td></tr>")+"</tbody></table><p class='foot'>Each linked record is counted once in Family Expenditure · FE v"+h(FRONTEND_VERSION)+" · BE v"+h(state.data.backendVersion||"—")+"</p></main>"+autoPrintScript+"</body></html>");
   reportWindow.document.close();
 }
-function filteredExpenses() { const month=$("expenseMonth").value,status=$("expenseStatusFilter").value,member=$("expenseMemberFilter").value,category=$("expenseCategoryFilter").value,subcategory=$("expenseSubcategoryFilter").value,majorPlanId=$("expenseMajorPlanFilter").value,recipient=$("expenseSendToFilter").value,account=$("expenseAccountFilter").value,q=normalize($("expenseSearch").value); return state.data.expenses.map(normalizeExpense).filter(function(x){return (!month||String(x.date).slice(0,7)===month)&&(!status||x.status===status)&&(!member||expenseMemberId(x)===member)&&(!category||x.category===category)&&(!subcategory||x.subcategory===subcategory)&&(!majorPlanId||x.majorPlanId===majorPlanId)&&(!recipient||x.sentTo===recipient)&&(!account||x.fromAccount===account)&&(!q||normalize([x.status,memberName(expenseMemberId(x)),x.category,x.subcategory,majorPlanName(x.majorPlanId),majorPlanPhaseName(x.majorPlanPhaseId),x.sentTo,x.fromAccount,x.reason,x.date].join(" ")).includes(q));}); }
+// Sort a copy, never mutate the bootstrap records. Missing timestamps retain source order on date ties.
+function sortExpenseRecords(items, mode) {
+  const dateKey = function(item){const date=String(item.date||"").slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(date)?date:"";};
+  const createdKey = function(item){const timestamp=String(item.createdAt||"").trim();if(!timestamp)return null;const parsed=Date.parse(timestamp);return Number.isFinite(parsed)?parsed:null;};
+  return items.map(function(item,index){return {item:item,index:index,date:dateKey(item),created:createdKey(item)};}).sort(function(a,b){
+    if(mode==="CREATED_DESC"){
+      if(a.created!==null&&b.created!==null&&a.created!==b.created)return b.created-a.created;
+      if((a.created===null)!==(b.created===null))return a.created===null?1:-1;
+    }
+    if(a.date!==b.date){if(!a.date||!b.date)return !a.date?1:-1;return mode==="DATE_ASC"?a.date.localeCompare(b.date):b.date.localeCompare(a.date);}
+    if(a.created!==null&&b.created!==null&&a.created!==b.created)return b.created-a.created;
+    if((a.created===null)!==(b.created===null))return a.created===null?1:-1;
+    return a.index-b.index;
+  }).map(function(record){return record.item;});
+}
+function hasExpenseDetailFilters() {return EXPENSE_DETAIL_FILTER_IDS.some(function(id){return Boolean($(id).value);});}
+function setExpensePeriod(month) {$("expenseMonth").value=month;renderExpenses();}
+function resetExpenseFilters() {EXPENSE_DETAIL_FILTER_IDS.forEach(function(id){$(id).value="";});setExpensePeriod(currentMonth());}
+function setExpenseMobileMode(mode) {
+  state.expenseMobileMode=mode==="cards"?"cards":"compact";
+  if(state.data)renderExpenseMobileRecords(filteredExpenses());
+}
+function scrollToExpenseRecords() { $("expenseResultBar").scrollIntoView({behavior:"smooth",block:"start"}); }
+function filteredExpenses() { const month=$("expenseMonth").value,status=$("expenseStatusFilter").value,member=$("expenseMemberFilter").value,category=$("expenseCategoryFilter").value,subcategory=$("expenseSubcategoryFilter").value,majorPlanId=$("expenseMajorPlanFilter").value,recipient=$("expenseSendToFilter").value,account=$("expenseAccountFilter").value,q=normalize($("expenseSearch").value); const matches=state.data.expenses.map(normalizeExpense).filter(function(x){return (!month||String(x.date).slice(0,7)===month)&&(!status||x.status===status)&&(!member||expenseMemberId(x)===member)&&(!category||x.category===category)&&(!subcategory||x.subcategory===subcategory)&&(!majorPlanId||x.majorPlanId===majorPlanId)&&(!recipient||x.sentTo===recipient)&&(!account||x.fromAccount===account)&&(!q||normalize([x.status,memberName(expenseMemberId(x)),x.category,x.subcategory,majorPlanName(x.majorPlanId),majorPlanPhaseName(x.majorPlanPhaseId),x.sentTo,x.fromAccount,x.reason,x.date].join(" ")).includes(q));}); return sortExpenseRecords(matches,$("expenseSort").value); }
 function startInlineExpenseEdit(id) {
   const item=state.data.expenses.find(function(entry){return entry.id===id;});
   if(!item||!mayDelete(item))return toast("Only the person who added this expenditure or an administrator can edit it.","error");
@@ -2652,7 +2846,20 @@ async function saveInlineExpenseRow(button) {
   const result = await mutate("updateExpense", { id: id, date: date, amount: amount, memberId:memberId, category: category, subcategory: subcategory, sentTo: sentTo, fromAccount: fromAccount, reason: reason, entryType: normalized.status === "PLANNED" ? "PREPLANNED" : normalized.entryType, recurringId: normalized.recurringId || "", majorPlanId:majorPlanId, majorPlanPhaseId:majorPlanPhaseId, paidByMemberId:normalized.paidByMemberId, sharedWithIds:normalized.sharedWithIds, splitMethod:normalized.splitMethod, shareAmounts:normalized.shareAmounts }, "Expenditure row updated.", null, "Saving expenditure row…");
   if (!result) { state.inlineExpenseId = id; renderExpenses(); }
 }
+function renderExpenseCompactRow(item) {
+  const reason=item.reason||item.sentTo||"Expenditure";
+  const status=item.status==="PLANNED"?"Preplanned":"Paid";
+  return '<details class="expense-compact-record '+h(item.status.toLowerCase())+'"><summary><span class="expense-compact-reason"><strong>'+h(reason)+'</strong><small>'+h(formatDate(item.date))+' · '+h(status)+'</small></span><strong class="expense-compact-amount">'+h(money(item.amount))+'</strong><span class="expense-compact-chevron" aria-hidden="true">⌄</span></summary><div class="expense-compact-detail">'+renderExpenseMobileCard(item)+'</div></details>';
+}
+function renderExpenseMobileRecords(items) {
+  const compact=state.expenseMobileMode!=="cards",container=$("expenseMobileCards");
+  container.classList.toggle("compact-mode",compact);
+  $("expenseCompactMode").setAttribute("aria-pressed",String(compact));
+  $("expenseCardMode").setAttribute("aria-pressed",String(!compact));
+  container.innerHTML=items.length?items.map(compact?renderExpenseCompactRow:renderExpenseMobileCard).join(""):'<div class="table-empty">No expenditure matches these filters.</div>';
+}
 function renderExpenses() {
+  if(!state.data)return;
   const items=filteredExpenses(),paid=items.filter(function(x){return x.status==="PAID";}),planned=items.filter(function(x){return x.status==="PLANNED";}),paidTotal=paid.reduce(function(s,x){return s+Number(x.amount||0);},0),plannedTotal=planned.reduce(function(s,x){return s+Number(x.amount||0);},0);
   if (state.inlineExpenseId && !items.some(function (item) { return item.id === state.inlineExpenseId&&mayDelete(item); })) state.inlineExpenseId = "";
   renderExpenseMemberQuickFilters();
@@ -2660,9 +2867,15 @@ function renderExpenses() {
   $("expenseTotals").innerHTML='<span class="total-pill">'+plural(items.length,"entry","entries")+'</span><span class="total-pill">Paid '+h(money(paidTotal))+'</span>'+(planned.length?'<span class="total-pill planned">Preplanned '+h(money(plannedTotal))+'</span>':'');
   renderExpenseMemberAnalytics(items);
   renderExpenseOverview(items);
+  renderExpensePeriodAnalysis();
   renderExpenseSettlements();
   $("expenseRows").innerHTML=items.map(function(item){return item.id===state.inlineExpenseId?renderInlineExpenseRow(item):renderExpenseDisplayRow(item);}).join("");
-  $("expenseMobileCards").innerHTML=items.map(renderExpenseMobileCard).join("");
+  renderExpenseMobileRecords(items);
+  $("expenseResultCount").textContent=plural(items.length,"record");
+  const selectedMonth=$("expenseMonth").value;
+  $("expenseThisMonth").setAttribute("aria-pressed",String(selectedMonth===currentMonth()));
+  $("expenseAllDates").setAttribute("aria-pressed",String(!selectedMonth));
+  $("expenseResetFilters").disabled=!hasExpenseDetailFilters()&&selectedMonth===currentMonth();
   $("expenseEmpty").classList.toggle("hidden",items.length>0);
 }
 function renderExpenseMemberQuickFilters() {
@@ -2683,14 +2896,21 @@ function renderExpenseMemberAnalytics(items) {
   const categoryMap={};items.filter(function(item){return item.status==="PAID";}).forEach(function(item){categoryMap[item.category]=(categoryMap[item.category]||0)+Number(item.amount||0);});const categories=Object.keys(categoryMap).map(function(name){return {name:name,total:categoryMap[name]};}).sort(function(a,b){return b.total-a.total;}).slice(0,8),categoryMax=Math.max(1,...categories.map(function(item){return item.total;}));
   $("expenseCategoryChart").innerHTML=categories.length?categories.map(function(item){return '<button type="button" class="expense-bar-row" data-action="filter-expense-category" data-category="'+h(item.name)+'"><span class="bar-label"><strong>'+h(item.name)+'</strong></span><span class="bar-track"><i class="bar-category" style="width:'+(item.total/categoryMax*100).toFixed(2)+'%"></i></span><span class="bar-value">'+h(money(item.total))+'</span></button>';}).join(""):'<p class="chart-empty">No paid expenditure in this view.</p>';
 }
+function expenseBudgetSummary(budget,month,filtered,paidTotal,plannedTotal) {
+  if(!(budget>0))return {applicable:false,remaining:null,used:null,note:"Set a monthly budget"};
+  if(!month)return {applicable:false,remaining:null,used:null,note:"Select a month to see balance"};
+  if(filtered)return {applicable:false,remaining:null,used:null,note:"Reset detail filters for balance"};
+  const committed=paidTotal+plannedTotal;
+  return {applicable:true,remaining:budget-committed,used:Math.round(committed/budget*100),note:"Against available records"};
+}
 function renderExpenseOverview(items) {
-  const paid=items.filter(function(item){return item.status==="PAID";}),planned=items.filter(function(item){return item.status==="PLANNED";}),paidTotal=paid.reduce(function(sum,item){return sum+Number(item.amount||0);},0),plannedTotal=planned.reduce(function(sum,item){return sum+Number(item.amount||0);},0),budget=Number(state.data.settings.monthlyExpenseBudget||0),remaining=budget-paidTotal-plannedTotal,used=budget>0?Math.round((paidTotal+plannedTotal)/budget*100):0,month=$("expenseMonth").value;
+  const paid=items.filter(function(item){return item.status==="PAID";}),planned=items.filter(function(item){return item.status==="PLANNED";}),paidTotal=paid.reduce(function(sum,item){return sum+Number(item.amount||0);},0),plannedTotal=planned.reduce(function(sum,item){return sum+Number(item.amount||0);},0),budget=Number(state.data.settings.monthlyExpenseBudget||0),month=$("expenseMonth").value,budgetState=expenseBudgetSummary(budget,month,hasExpenseDetailFilters(),paidTotal,plannedTotal);
   $("expenseOverviewPeriod").textContent=month?new Date(month+"-01T00:00:00").toLocaleDateString("en-IN",{month:"long",year:"numeric"}):"All records";
   $("expenseOverviewCards").innerHTML=[
-    {icon:"▣",label:"Monthly budget",value:budget?money(budget):"Not set",note:budget?"Administrator target":"Set in Administration",tone:"budget"},
+    {icon:"▣",label:"Monthly budget",value:budget>0?money(budget):"Not set",note:budget>0?"Per month · administrator target":"Set in Administration",tone:"budget"},
     {icon:"₹",label:"Paid expenses",value:money(paidTotal),note:plural(paid.length,"payment"),tone:"paid"},
     {icon:"◷",label:"Preplanned",value:money(plannedTotal),note:plural(planned.length,"planned item"),tone:"planned"},
-    {icon:remaining<0?"!":"✓",label:"Balance available",value:budget?money(remaining):"—",note:budget?(Math.abs(used)+"% committed"):"Add a monthly budget",tone:remaining<0?"over":"balance"}
+    {icon:budgetState.applicable&&budgetState.remaining<0?"!":"✓",label:"Budget remaining",value:budgetState.applicable?money(budgetState.remaining):"—",note:budgetState.applicable?budgetState.used+"% committed · "+budgetState.note:budgetState.note,tone:budgetState.applicable&&budgetState.remaining<0?"over":"balance"}
   ].map(function(card){return '<article class="expense-overview-card '+card.tone+'"><span class="overview-card-icon">'+h(card.icon)+'</span><div><small>'+h(card.label)+'</small><strong>'+h(card.value)+'</strong><em>'+h(card.note)+'</em></div></article>';}).join("");
   const categoryMap={}; paid.forEach(function(item){categoryMap[item.category]=(categoryMap[item.category]||0)+Number(item.amount||0);});
   const colours=["#ff725e","#15a997","#6d55d9","#efaa22","#3f8ed8","#d05d9b","#7ba73a","#7c8298"], allCategories=Object.keys(categoryMap).map(function(name){return {name:name,total:categoryMap[name]};}).sort(function(a,b){return b.total-a.total;}), categories=allCategories.length>8?allCategories.slice(0,7).concat([{name:"Other categories",total:allCategories.slice(7).reduce(function(sum,item){return sum+item.total;},0)}]):allCategories, categoryTotal=allCategories.reduce(function(sum,item){return sum+item.total;},0);
@@ -2703,6 +2923,106 @@ function renderExpenseOverview(items) {
   $("expenseTimelineTitle").textContent=month?"By day":"By month";
   $("expenseTimelineChart").innerHTML=points.length?points.map(function(point){const label=month?Number(point.key):new Date(point.key+"-01T00:00:00").toLocaleDateString("en-IN",{month:"short",year:"2-digit"});return '<div class="timeline-column" title="'+h(label+" · "+money(point.total))+'"><span class="timeline-value">'+h(money(point.total))+'</span><i><b style="height:'+Math.max(5,point.total/max*100).toFixed(2)+'%"></b></i><small>'+h(label)+'</small></div>';}).join(""):'<p class="chart-empty">Paid expenditure will appear here by date.</p>';
 }
+// Period analysis uses only the paid expense records already returned to this account.
+// Dates are compared as validated local calendar strings (no UTC/time-zone shifts).
+function expenseAnalysisDate(value) {
+  const date=String(value||"").slice(0,10),m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if(!m)return "";
+  const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]);
+  return y>=1900&&mo>=1&&mo<=12&&d>=1&&d<=expenseAnalysisMonthDays(y,mo)?date:"";
+}
+function expenseAnalysisMonthDays(year,month) {return [31,year%4===0&&(year%100!==0||year%400===0)?29:28,31,30,31,30,31,31,30,31,30,31][month-1]||0;}
+function expenseAnalysisIso(year,month,day) {return String(year).padStart(4,"0")+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");}
+function expenseAnalysisRanges(mode,selection,today) {
+  today=expenseAnalysisDate(today);if(!today)return null;
+  const yearly=mode==="year",valid=yearly?/^\d{4}$/:/^\d{4}-(0[1-9]|1[0-2])$/;
+  if(!valid.test(selection))return null;
+  const y=Number(selection.slice(0,4)),mo=yearly?1:Number(selection.slice(5,7)),todayYear=Number(today.slice(0,4)),todayMonth=Number(today.slice(5,7)),todayDay=Number(today.slice(8,10));
+  if(y<1901||y>todayYear||(!yearly&&selection>today.slice(0,7)))return null;
+  const partial=yearly?y===todayYear:selection===today.slice(0,7);
+  const previousYear=yearly?y-1:mo===1?y-1:y,previousMonth=yearly?1:mo===1?12:mo-1;
+  const endMonth=yearly?(partial?todayMonth:12):mo;
+  const previousEndMonth=yearly?endMonth:previousMonth;
+  const endDay=partial?todayDay:expenseAnalysisMonthDays(y,endMonth);
+  const previousEndDay=partial?Math.min(todayDay,expenseAnalysisMonthDays(previousYear,previousEndMonth)):expenseAnalysisMonthDays(previousYear,previousEndMonth);
+  return {yearly:yearly,partial:partial,current:{from:expenseAnalysisIso(y,mo,1),to:expenseAnalysisIso(y,endMonth,endDay)},previous:{from:expenseAnalysisIso(previousYear,previousMonth,1),to:expenseAnalysisIso(previousYear,previousEndMonth,previousEndDay)},months:yearly?endMonth:0};
+}
+function buildExpensePeriodAnalysis(records,ranges) {
+  if(!ranges)return null;
+  const totals={current:0,previous:0,currentCount:0,previousCount:0},categories=new Map();
+  const months=Array.from({length:ranges.months},function(_,i){return {name:String(i+1).padStart(2,"0"),current:0,previous:0};});
+  let invalid=0;
+  records.forEach(function(item){
+    if(item.status!=="PAID")return;
+    const date=expenseAnalysisDate(item.date),raw=item.amount,amount=Number(raw);
+    if(!date||raw===null||raw===undefined||String(raw).trim()===""||!Number.isFinite(amount)||!Number.isSafeInteger(Math.round(amount*100))){invalid++;return;}
+    const side=date>=ranges.current.from&&date<=ranges.current.to?"current":date>=ranges.previous.from&&date<=ranges.previous.to?"previous":"";
+    if(!side)return;
+    const cents=Math.round(amount*100),category=String(item.category||"").trim()||"Uncategorised";
+    totals[side]+=cents;totals[side+"Count"]++;
+    if(!categories.has(category))categories.set(category,{name:category,current:0,previous:0});
+    categories.get(category)[side]+=cents;
+    if(ranges.yearly){const row=months[Number(date.slice(5,7))-1];if(row)row[side]+=cents;}
+  });
+  const rows=Array.from(categories.values()).sort(function(a,b){return b.current-a.current||b.previous-a.previous||a.name.localeCompare(b.name);});
+  return {ranges:ranges,totals:totals,categories:rows,months:months,invalid:invalid};
+}
+function expenseAnalysisDelta(current,previous) {
+  return {amount:current-previous,percent:previous>0?(current-previous)/previous*100:null};
+}
+function expenseAnalysisMoney(cents) {return money(cents/100);}
+function expenseAnalysisChange(current,previous) {
+  const change=expenseAnalysisDelta(current,previous),amount=change.amount;
+  return (amount>0?"+":"")+expenseAnalysisMoney(amount)+(change.percent===null?"":" ("+(change.percent>0?"+":"")+change.percent.toFixed(1)+"%)");
+}
+function expenseAnalysisRangeLabel(range) {return formatEnglishDate(range.from)+" – "+formatEnglishDate(range.to);}
+function expenseAnalysisMonthLabel(value) {return new Date(2000,Number(value)-1,1).toLocaleDateString("en-IN",{month:"short"});}
+function expenseAnalysisTableMarkup(rows,label,monthRows) {
+  const body=rows.map(function(row){
+    const name=monthRows?expenseAnalysisMonthLabel(row.name):row.name;
+    const tone=row.current>row.previous?"increase":row.current<row.previous?"decrease":"";
+    return '<tr><th scope="row">'+h(name)+'</th><td>'+h(expenseAnalysisMoney(row.current))+'</td><td>'+h(expenseAnalysisMoney(row.previous))+'</td><td class="'+tone+'">'+h(expenseAnalysisChange(row.current,row.previous))+'</td></tr>';
+  }).join("");
+  return '<table class="expense-comparison-table"><caption>'+h(label)+'</caption><thead><tr><th scope="col">'+(monthRows?"Month":"Category")+'</th><th scope="col">Selected</th><th scope="col">Previous</th><th scope="col">Change</th></tr></thead><tbody>'+(body||'<tr><td colspan="4">No paid records in either comparison period.</td></tr>')+'</tbody></table>';
+}
+function getExpensePeriodAnalysis() {
+  if(!state.data)return null;
+  const yearly=$("expenseAnalysisMode").value==="year",selection=yearly?$("expenseAnalysisYear").value:$("expenseAnalysisMonth").value;
+  const ranges=expenseAnalysisRanges(yearly?"year":"month",selection,todayIso());
+  return ranges?buildExpensePeriodAnalysis((state.data.expenses||[]).map(normalizeExpense),ranges):null;
+}
+function expenseAnalysisCardsMarkup(result) {
+  const t=result.totals;
+  return '<div class="expense-comparison-kpi"><small>Selected period paid</small><strong>'+h(expenseAnalysisMoney(t.current))+'</strong><span>'+h(plural(t.currentCount,"entry","entries"))+'</span></div><div class="expense-comparison-kpi"><small>Previous period paid</small><strong>'+h(expenseAnalysisMoney(t.previous))+'</strong><span>'+h(plural(t.previousCount,"entry","entries"))+'</span></div><div class="expense-comparison-kpi"><small>Change in recorded spending</small><strong class="'+(t.current>t.previous?"increase":t.current<t.previous?"decrease":"")+'">'+h(expenseAnalysisChange(t.current,t.previous))+'</strong><span>'+(t.previous>0?"Compared with previous period":"Percentage unavailable: no positive baseline")+'</span></div>';
+}
+function expenseAnalysisNotice(result) {
+  return "Paid records available to this account only. Preplanned expenses and other register filters are excluded from this comparison."+(result.ranges.partial?" Current period is to date; previous period uses the matching calendar cutoff (or its last day).":" Both periods are complete calendar periods.")+(result.invalid?" "+plural(result.invalid,"paid record")+" with invalid date or amount excluded.":"");
+}
+function renderExpensePeriodAnalysis() {
+  if(!state.data||!$("expensePeriodAnalysis").open)return;
+  const yearly=$("expenseAnalysisMode").value==="year";
+  $("expenseAnalysisMonthField").classList.toggle("hidden",yearly);
+  $("expenseAnalysisYearField").classList.toggle("hidden",!yearly);
+  $("expenseAnalysisMonth").max=currentMonth();
+  $("expenseAnalysisYear").max=todayIso().slice(0,4);
+  const result=getExpensePeriodAnalysis(),content=$("expensePeriodContent");
+  $("printExpenseAnalysis").disabled=!result;
+  if(!result){content.innerHTML='<p class="chart-empty">Choose a valid current or past month or calendar year.</p>';return;}
+  content.innerHTML='<div class="expense-comparison-periods"><span><b>Selected:</b> '+h(expenseAnalysisRangeLabel(result.ranges.current))+'</span><span><b>Previous:</b> '+h(expenseAnalysisRangeLabel(result.ranges.previous))+'</span></div><div class="expense-comparison-kpis">'+expenseAnalysisCardsMarkup(result)+'</div>'+(yearly?'<div class="expense-comparison-scroll" tabindex="0" aria-label="Month comparison">'+expenseAnalysisTableMarkup(result.months,"Month-by-month comparison",true)+'</div>':'')+'<div class="expense-comparison-scroll" tabindex="0" aria-label="Category comparison">'+expenseAnalysisTableMarkup(result.categories,"Category comparison",false)+'</div><p class="expense-comparison-note">'+h(expenseAnalysisNotice(result))+'</p>';
+}
+function printExpensePeriodAnalysis() {
+  if(!state.data)return;
+  const result=getExpensePeriodAnalysis();if(!result)return toast("Select a valid month or year first.","error");
+  const win=window.open("","familyExpenseAnalysis","width=1000,height=750");
+  if(!win)return toast("Allow pop-ups to open the expenditure comparison report.","error");
+  const family=(state.data.settings&&state.data.settings.familyName)||"Our Family Hub";
+  const report='<main><h1>'+h(family)+' · Expenditure comparison</h1><p class="period"><b>Selected:</b> '+h(expenseAnalysisRangeLabel(result.ranges.current))+'<br><b>Previous:</b> '+h(expenseAnalysisRangeLabel(result.ranges.previous))+'</p><div class="expense-comparison-kpis">'+expenseAnalysisCardsMarkup(result)+'</div>'+(result.ranges.yearly?expenseAnalysisTableMarkup(result.months,"Month-by-month comparison",true):"")+expenseAnalysisTableMarkup(result.categories,"Category comparison",false)+'<p class="note">'+h(expenseAnalysisNotice(result))+'</p></main>';
+  win.document.open();
+  win.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Family expenditure comparison</title><style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#25243b;background:#f6f6fa;margin:0}main{max-width:900px;margin:auto;padding:20px;background:white}h1{font-size:21px;color:#43349b;margin:0 0 9px}.period{line-height:1.6}.expense-comparison-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.expense-comparison-kpi{padding:8px;border:1px solid #dcd8eb;border-radius:7px;overflow-wrap:anywhere}.expense-comparison-kpi small,.expense-comparison-kpi strong,.expense-comparison-kpi span{display:block}.expense-comparison-kpi strong{font-size:14px;margin:4px 0}.expense-comparison-kpi span,.note{font-size:10px;color:#555}table{width:100%;border-collapse:collapse;margin:12px 0;table-layout:fixed}caption{text-align:left;font-size:14px;font-weight:bold;margin:8px 0}th,td{border:1px solid #dcd8eb;padding:6px;text-align:right;overflow-wrap:anywhere}th:first-child,td:first-child{text-align:left}thead{background:#eae6fa;display:table-header-group}tbody tr:nth-child(even){background:#f4f2fa}tr{break-inside:avoid}.increase{color:#8c2439}.decrease{color:#176541}.actions{display:flex;justify-content:flex-end;padding:10px;gap:8px}.actions button{padding:8px 14px;cursor:pointer}@media print{body{background:white}main{padding:0;max-width:none}.actions{display:none}.expense-comparison-kpis{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><div class="actions"><button type="button" onclick="window.print()">Print / Save PDF</button><button type="button" onclick="window.close()">Close</button></div>'+report+'</body></html>');
+  win.document.close();
+  try{win.opener=null;}catch(error){}
+}
+
 function expenseBalanceTransfers() {
   const balances={}; (state.data.members||[]).forEach(function(member){balances[member.id]=0;});
   (state.data.expenses||[]).map(normalizeExpense).filter(function(item){return item.status==="PAID"&&["EQUAL","CUSTOM"].indexOf(item.splitMethod)>=0;}).forEach(function(item){
@@ -3002,8 +3322,8 @@ function renderCalendar() {
   for(let i=0;i<42;i++){const d=new Date(start);d.setDate(start.getDate()+i);const iso=[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");const events=[],cellSaka=gregorianToSaka(iso);
     state.data.odiaFestivals.filter(isOdiaKohinoorFestival).forEach(function(x){if(x.eventDate===iso)events.push({type:"odia-festival",title:"Odia festival: "+odiaKohinoorFestivalName(x),sourceType:"ODIA_FESTIVAL",sourceId:x.id,sourceKey:traditionKey(x.name)});});
     state.data.importantDates.forEach(function(x){if(importantDateMatchesIso(x,iso,cellSaka)){const odiaMapping=(x.odiaMappings||[]).find(function(mapping){return mapping.gregorianDate===iso;}),isOdia=!!odiaMapping;events.push({type:isOdia?"odia-reminder":"reminder",title:(x.occasionLabel||x.title)+" · "+(isOdia?formatOdiaPanjika(x,odiaMapping.odiaYear||""):reminderBasisLabel(reminderBasis(x))),sourceType:"IMPORTANT_DATE",sourceId:x.id});}});
-    state.data.recurringExpenses.forEach(function(x){if(recurringIsActive(x)&&x.nextDueDate===iso)events.push({type:"recurring",title:"Payment: "+x.title});});
-    state.data.expenses.map(normalizeExpense).forEach(function(x){if(x.status==="PLANNED"&&x.date===iso)events.push({type:"recurring",title:"Preplanned: "+(x.reason||x.category)});});
+    if(hasModuleAccess("EXPENSES"))state.data.recurringExpenses.forEach(function(x){if(recurringIsActive(x)&&x.nextDueDate===iso)events.push({type:"recurring",title:"Payment: "+x.title});});
+    if(hasModuleAccess("EXPENSES"))state.data.expenses.map(normalizeExpense).forEach(function(x){if(x.status==="PLANNED"&&x.date===iso)events.push({type:"recurring",title:"Preplanned: "+(x.reason||x.category)});});
     state.data.experiences.forEach(function(x){if(x.experienceDate===iso)events.push({type:"experience",title:x.title});}); state.data.diary.forEach(function(x){if(x.diaryDate===iso)events.push({type:"diary",title:x.title});});
     const mainDay=calendarDisplayIncludes("ENGLISH")?d.getDate():new Intl.NumberFormat("or-IN-u-nu-orya").format(d.getDate()),odiaChip=calendarDisplayIncludes("ENGLISH")&&calendarDisplayIncludes("ODIA")?'<small class="odia-day-chip" title="'+h(formatOdiaScriptDate(iso))+'"><b>'+h(new Intl.NumberFormat("or-IN-u-nu-orya").format(d.getDate()))+'</b><em>ଓ</em></small>':'';
     cells.push('<div class="calendar-cell '+(d.getMonth()!==month?'other-month ':'')+(iso===today?'today':'')+'"><div class="calendar-day-pair"><span class="calendar-day">'+mainDay+'</span>'+odiaChip+'</div><div class="calendar-events">'+events.slice(0,4).map(function(e){const action=e.sourceType?' data-action="open-activities-journal-target" data-source-type="'+h(e.sourceType)+'" data-source-id="'+h(e.sourceId||"")+'" data-source-key="'+h(e.sourceKey||"")+'"':'';return '<button class="calendar-event '+e.type+'" title="'+h(e.title)+'"'+action+'>'+h(e.title)+'</button>';}).join("")+(events.length>4?'<span class="calendar-event">+'+(events.length-4)+' more</span>':"")+'</div></div>');
@@ -4295,19 +4615,19 @@ function endStickyResize() {
 
 function renderGlobalSearch() {
   const q=normalize($("globalSearch").value); if(q.length<2){$("globalSearchResults").innerHTML='<p class="muted">Type at least 2 characters to search all family records.</p>';return;} let results=[];
-  state.data.expenses.forEach(function(x){const expense=normalizeExpense(x);if(normalize([expense.status,expense.category,expense.subcategory,majorPlanName(expense.majorPlanId),majorPlanPhaseName(expense.majorPlanPhaseId),expense.sentTo,expense.fromAccount,expense.reason].join(" ")).includes(q))results.push({view:"expenses",icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned · ":"")+expense.category+(expense.majorPlanId?" · "+majorPlanName(expense.majorPlanId):"")+" · "+money(x.amount)+" · "+formatDate(x.date)});});
-  state.data.recurringExpenses.forEach(function(x){if(normalize([x.title,x.sentTo,x.fromAccount,x.reason,x.frequency].join(" ")).includes(q))results.push({view:"expenses",icon:"↻",title:x.title,meta:(x.frequency==="YEARLY"?"Yearly":"Monthly")+" payment · due "+formatDate(x.nextDueDate)});});
-  state.data.majorPlans.forEach(function(x){if(normalize([x.name,x.notes,x.status,memberName(x.ownerId)].join(" ")).includes(q))results.push({view:"expenses",icon:"▣",title:x.name,meta:"Major plan · "+String(x.status||"ACTIVE")+" · "+money(x.proposedAmount)});});
-  state.data.income.forEach(function(x){if(normalize([x.source,x.category,memberName(x.receivedBy)].join(" ")).includes(q))results.push({view:"income",icon:"↗",title:x.source,meta:money(x.amount)+" · "+formatDate(x.date)});});
-  state.data.targets.forEach(function(x){if(normalize([x.title,x.category,x.notes].join(" ")).includes(q))results.push({view:"targets",icon:"◎",title:x.title,meta:"Target · "+money(x.targetAmount)});});
-  state.data.importantDates.forEach(function(x){if(normalize([x.title,x.occasionLabel,x.eventType,x.notes,x.calendarDate].join(" ")).includes(q))results.push({view:"dates",icon:"◫",title:x.occasionLabel||x.title,meta:x.eventType+" · "+reminderBasisLabel(reminderBasis(x))+" · "+formatDate(x.nextOccurrence)});});
-  state.data.odiaFestivals.filter(isOdiaKohinoorFestival).forEach(function(x){if(normalize([x.name,x.source].join(" ")).includes(q))results.push({view:"calendar",icon:"✿",title:odiaKohinoorFestivalName(x),meta:"Odia Kohinoor festival · "+formatDate(x.eventDate)});});
-  state.data.traditionGuides.forEach(function(x){if(normalize([x.title,x.odiaName,x.meaning,x.instructions,x.rituals,x.food,x.responsibilities,x.memories].join(" ")).includes(q))results.push({view:"dates",icon:"✿",title:x.title,meta:"Family tradition & celebration guide"});});
-  state.data.photos.forEach(function(x){if(normalize([x.title,x.caption,memberName(x.uploadedBy)].join(" ")).includes(q))results.push({view:"photos",icon:"▧",title:x.title,meta:"Photo by "+memberName(x.uploadedBy)});});
-  state.data.experiences.forEach(function(x){if(normalize([x.title,x.place,x.story,x.tags].join(" ")).includes(q))results.push({view:"experiences",icon:"✦",title:x.title,meta:formatDate(x.experienceDate)+" · "+memberName(x.createdBy)});});
-  state.data.diary.forEach(function(x){if(normalize([x.title,x.body,x.mood,x.tags].join(" ")).includes(q))results.push({view:"diary",icon:"☷",title:x.title,meta:formatDate(x.diaryDate)+" · "+memberName(x.createdBy)});});
+  if(hasModuleAccess("EXPENSES"))state.data.expenses.forEach(function(x){const expense=normalizeExpense(x);if(normalize([expense.status,expense.category,expense.subcategory,majorPlanName(expense.majorPlanId),majorPlanPhaseName(expense.majorPlanPhaseId),expense.sentTo,expense.fromAccount,expense.reason].join(" ")).includes(q))results.push({view:"expenses",icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned · ":"")+expense.category+(expense.majorPlanId?" · "+majorPlanName(expense.majorPlanId):"")+" · "+money(x.amount)+" · "+formatDate(x.date)});});
+  if(hasModuleAccess("EXPENSES"))state.data.recurringExpenses.forEach(function(x){if(normalize([x.title,x.sentTo,x.fromAccount,x.reason,x.frequency].join(" ")).includes(q))results.push({view:"expenses",icon:"↻",title:x.title,meta:(x.frequency==="YEARLY"?"Yearly":"Monthly")+" payment · due "+formatDate(x.nextDueDate)});});
+  if(hasModuleAccess("EXPENSES"))state.data.majorPlans.forEach(function(x){if(normalize([x.name,x.notes,x.status,memberName(x.ownerId)].join(" ")).includes(q))results.push({view:"expenses",icon:"▣",title:x.name,meta:"Major plan · "+String(x.status||"ACTIVE")+" · "+money(x.proposedAmount)});});
+  if(hasModuleAccess("INCOME"))state.data.income.forEach(function(x){if(normalize([x.source,x.category,memberName(x.receivedBy)].join(" ")).includes(q))results.push({view:"income",icon:"↗",title:x.source,meta:money(x.amount)+" · "+formatDate(x.date)});});
+  if(hasModuleAccess("TARGETS"))state.data.targets.forEach(function(x){if(normalize([x.title,x.category,x.notes].join(" ")).includes(q))results.push({view:"targets",icon:"◎",title:x.title,meta:"Target · "+money(x.targetAmount)});});
+  if(hasModuleAccess("DATES"))state.data.importantDates.forEach(function(x){if(normalize([x.title,x.occasionLabel,x.eventType,x.notes,x.calendarDate].join(" ")).includes(q))results.push({view:"dates",icon:"◫",title:x.occasionLabel||x.title,meta:x.eventType+" · "+reminderBasisLabel(reminderBasis(x))+" · "+formatDate(x.nextOccurrence)});});
+  if(hasModuleAccess("CALENDAR"))state.data.odiaFestivals.filter(isOdiaKohinoorFestival).forEach(function(x){if(normalize([x.name,x.source].join(" ")).includes(q))results.push({view:"calendar",icon:"✿",title:odiaKohinoorFestivalName(x),meta:"Odia Kohinoor festival · "+formatDate(x.eventDate)});});
+  if(hasModuleAccess("DATES"))state.data.traditionGuides.forEach(function(x){if(normalize([x.title,x.odiaName,x.meaning,x.instructions,x.rituals,x.food,x.responsibilities,x.memories].join(" ")).includes(q))results.push({view:"dates",icon:"✿",title:x.title,meta:"Family tradition & celebration guide"});});
+  if(hasModuleAccess("PHOTOS"))state.data.photos.forEach(function(x){if(normalize([x.title,x.caption,memberName(x.uploadedBy)].join(" ")).includes(q))results.push({view:"photos",icon:"▧",title:x.title,meta:"Photo by "+memberName(x.uploadedBy)});});
+  if(hasModuleAccess("EXPERIENCES"))state.data.experiences.forEach(function(x){if(normalize([x.title,x.place,x.story,x.tags].join(" ")).includes(q))results.push({view:"experiences",icon:"✦",title:x.title,meta:formatDate(x.experienceDate)+" · "+memberName(x.createdBy)});});
+  if(hasModuleAccess("DIARY"))state.data.diary.forEach(function(x){if(normalize([x.title,x.body,x.mood,x.tags].join(" ")).includes(q))results.push({view:"diary",icon:"☷",title:x.title,meta:formatDate(x.diaryDate)+" · "+memberName(x.createdBy)});});
   state.data.familyPeople.forEach(function(x){if(normalize([x.name,x.relationLabel,x.branch,x.notes,x.birthOdiaMonth,x.birthOdiaPaksha,x.birthOdiaTithi,x.deathOdiaMonth,x.deathOdiaPaksha,x.deathOdiaTithi,familyPersonName(x.fatherId),familyPersonName(x.motherId),familyPersonName(x.spouseId)].join(" ")).includes(q))results.push({view:"family",icon:x.lifeStatus==="DECEASED"?"✦":"♧",title:x.name,meta:(x.relationLabel||"Family member")+(x.branch?" · "+x.branch:"")+(x.lifeStatus==="DECEASED"?" · Remembered":"")});});
-  state.data.stickyNotes.forEach(function(x){if(normalize([x.title,x.body,x.noteType,x.color].join(" ")).includes(q))results.push({view:"home",icon:"🗒",title:x.title,meta:(x.noteType==="REMINDER"?"Reminder":"Target")+" sticky note · "+(x.status==="COMPLETED"?"Completed":"Active"),stickyId:x.id,stickyStatus:x.status});});
+  if(canUseStickyNotes())state.data.stickyNotes.forEach(function(x){if(normalize([x.title,x.body,x.noteType,x.color].join(" ")).includes(q))results.push({view:"home",icon:"🗒",title:x.title,meta:(x.noteType==="REMINDER"?"Reminder":"Target")+" sticky note · "+(x.status==="COMPLETED"?"Completed":"Active"),stickyId:x.id,stickyStatus:x.status});});
   results=results.slice(0,30); $("globalSearchResults").innerHTML=results.length?results.map(function(x){return '<button class="search-result" data-search-view="'+h(x.view)+'"'+(x.stickyId?' data-search-sticky="'+h(x.stickyId)+'" data-search-status="'+h(x.stickyStatus)+'"':'')+'><span>'+h(x.icon)+'</span><div><strong>'+h(x.title)+'</strong><small>'+h(x.meta)+'</small></div></button>';}).join(""):'<p class="muted">No matching family records.</p>'; all("[data-search-view]",$("globalSearchResults")).forEach(function(btn){btn.addEventListener("click",function(){ $("searchDialog").close(); goTo(btn.dataset.searchView); if(btn.dataset.searchSticky){openStickyBoard(btn.dataset.searchStatus==="COMPLETED"?"completed":"active");setTimeout(function(){const note=all("[data-sticky-id]").find(function(item){return item.dataset.stickyId===btn.dataset.searchSticky;});if(note){note.classList.add("sticky-highlight");note.scrollIntoView({block:"center",inline:"center"});setTimeout(function(){note.classList.remove("sticky-highlight");},1800);}},80);} });});
 }
 

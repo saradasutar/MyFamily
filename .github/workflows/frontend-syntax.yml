@@ -27,6 +27,7 @@ jobs:
           node tests/v1085-analysis.cjs
           node tests/v1086-overview.cjs
           node tests/v1086-privacy.cjs
+          node tests/v1087-finance.cjs
   browser-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -45,6 +46,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myfamily-v1086-browser-screenshots
+          name: myfamily-v1087-browser-screenshots
           path: browser-test-results/
           if-no-files-found: ignore

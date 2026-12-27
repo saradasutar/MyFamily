@@ -2307,3 +2307,36 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
   #sidebar { width:min(286px,86vw); min-width:min(286px,86vw); max-width:min(286px,86vw); z-index:4900; }
   #sidebarShade.show { z-index:4890; }
 }
+
+/* Financial intelligence: folded on the home dashboard until opened. */
+.family-report{margin-top:10px;border:1px solid #d9ddeb;border-radius:12px;background:#fff;min-width:0;overflow:hidden}
+.family-report>summary{padding:11px 12px;color:#363677;font-size:.85rem;font-weight:800;cursor:pointer}
+.family-report>summary span{display:inline-block;margin-left:7px;font-size:.66rem;font-weight:500;color:#676b84}
+.family-report[open]>summary{border-bottom:1px solid #e1e4ef;background:#f3f4fb}
+.family-report-controls{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;padding:11px 12px}
+.family-report-controls label{display:flex;flex-direction:column;font-size:.68rem;font-weight:700;gap:3px;min-width:0}
+.family-report-controls select,.family-report-controls input{width:auto;max-width:100%;min-height:34px;font-size:.78rem;padding:5px 8px}
+.family-report-controls button{min-height:34px;font-size:.75rem}
+#familyReportContent{padding:0 12px 10px;min-width:0;font-size:.76rem;color:#373a51}
+.fr-context{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;font-size:.69rem;color:#686a82}
+.fr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:7px;margin:8px 0}
+.fr-kpi{border:1px solid #dfe2f0;border-radius:9px;padding:8px;background:#f8f9fd;min-width:0}
+.fr-kpi small,.fr-kpi strong{display:block;overflow-wrap:anywhere}
+.fr-kpi small{color:#5b6079;font-size:.65rem}.fr-kpi strong{font-size:1rem;margin-top:3px;color:#323669}
+.fr-section{border-top:1px solid #e4e7ef;padding:9px 0 4px;min-width:0}
+.fr-section h4{font-size:.78rem;color:#363677;margin:0 0 6px;line-height:1.4}
+.fr-budget{display:grid;gap:5px;background:#f0faf5;color:#245a43;padding:9px;border-radius:8px;overflow-wrap:anywhere}
+.fr-budget.fr-alert{background:#fff0f0;color:#9a263a}.fr-track,.fr-chart-track{height:7px;border-radius:5px;background:#e0e3ee;overflow:hidden;align-self:center}
+.fr-track i,.fr-chart-track i{display:block;height:100%;background:#5c79cc;border-radius:5px}.fr-chart-track .fr-bar-negative{background:#c43a50}
+.fr-trend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px}
+.fr-trend-row{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(60px,auto);gap:6px;align-items:center;min-width:0;padding:2px 0}
+.fr-trend-row b{text-align:right;font-size:.72rem;overflow-wrap:anywhere}
+.fr-positive,.fr-kpi strong.fr-positive{color:#087a4b}.fr-negative,.fr-kpi strong.fr-negative{color:#b12640}
+.fr-comparisons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.fr-table-wrap{overflow-x:auto}.fr-table{width:100%;border-collapse:collapse;font-size:.69rem;table-layout:auto}
+.fr-table th,.fr-table td{text-align:right;padding:6px 4px;border-bottom:1px solid #e6e8f1;white-space:normal;overflow-wrap:anywhere}
+.fr-table th:first-child{text-align:left}.fr-table thead{background:#f0f2f9}.fr-table tbody tr:nth-child(even){background:#f8f9fd}
+.fr-pay-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;margin-top:6px}
+.fr-pay-heading button{font-size:.69rem;min-height:30px}.fr-pay-row{display:grid;grid-template-columns:88px minmax(0,1fr) auto;align-items:center;gap:6px;padding:5px 2px;border-bottom:1px solid #e4e7ef;overflow-wrap:anywhere}
+.fr-pay-row time{font-size:.66rem;color:#696e85}.fr-subtle{font-size:.65rem;line-height:1.45;color:#666b80;margin:5px 0}
+@media(max-width:600px){.family-report>summary span{display:block;margin:3px 0 0 15px}.family-report-controls{gap:6px;padding:8px}.family-report-controls label{flex:1;min-width:90px}.family-report-controls input,.family-report-controls select{width:100%}#familyReportContent{padding:0 8px 8px}.fr-trend,.fr-comparisons{grid-template-columns:minmax(0,1fr)}.fr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.fr-context{flex-direction:column}.fr-pay-row{grid-template-columns:65px minmax(0,1fr) auto}}

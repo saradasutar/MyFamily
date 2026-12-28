@@ -30,6 +30,7 @@ jobs:
           node tests/v1087-finance.cjs
           node tests/v1088-notifications.cjs
           node tests/v1089-quick-add.cjs
+          node tests/v1091-targets.cjs
   browser-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -43,11 +44,13 @@ jobs:
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
       - name: Test desktop and mobile using synthetic backend
-        run: node tests/v1086-browser.cjs
+        run: |
+          node tests/v1086-browser.cjs
+          node tests/v1091-targets-browser.cjs
       - name: Save browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myfamily-v1090-browser-screenshots
+          name: myfamily-v1091-browser-screenshots
           path: browser-test-results/
           if-no-files-found: ignore

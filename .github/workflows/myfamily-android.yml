@@ -21,9 +21,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Install Android 36 build tools
-        run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0
       - name: Compile test APK and unsigned release bundle
         run: gradle -p android --no-daemon :app:assembleDebug :app:bundleRelease
       - name: Verify Android package and test signing

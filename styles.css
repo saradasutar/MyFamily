@@ -2340,3 +2340,36 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .fr-pay-heading button{font-size:.69rem;min-height:30px}.fr-pay-row{display:grid;grid-template-columns:88px minmax(0,1fr) auto;align-items:center;gap:6px;padding:5px 2px;border-bottom:1px solid #e4e7ef;overflow-wrap:anywhere}
 .fr-pay-row time{font-size:.66rem;color:#696e85}.fr-subtle{font-size:.65rem;line-height:1.45;color:#666b80;margin:5px 0}
 @media(max-width:600px){.family-report>summary span{display:block;margin:3px 0 0 15px}.family-report-controls{gap:6px;padding:8px}.family-report-controls label{flex:1;min-width:90px}.family-report-controls input,.family-report-controls select{width:100%}#familyReportContent{padding:0 8px 8px}.fr-trend,.fr-comparisons{grid-template-columns:minmax(0,1fr)}.fr-kpis{grid-template-columns:repeat(auto-fit,minmax(95px,1fr))}.fr-context{flex-direction:column}.fr-pay-row{grid-template-columns:65px minmax(0,1fr) auto}}
+
+/* In-flow family notifications replace the retired floating notes panel. */
+.family-noticeboard{border:1px solid #e2e1ef;background:#fff;border-radius:14px;overflow:hidden;margin:0 0 12px;min-width:0}
+.family-noticeboard-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid #eeedf6;background:linear-gradient(110deg,#f5f1ff,#f7f9fc)}
+.family-noticeboard-head>div{display:flex;align-items:center;gap:7px;min-width:0}
+.family-noticeboard-head h3{font-size:.85rem;color:#31265e;margin:0;font-weight:800;line-height:1.25}
+.noticeboard-icon{display:grid;place-items:center;width:23px;height:23px;flex-shrink:0;border-radius:7px;background:#7455bb;color:#fff;font-size:.72rem}
+.notice-add{background:#6a4bb0;color:#fff;border:0;border-radius:7px;font-size:.72rem;font-weight:750;padding:7px 10px;cursor:pointer;white-space:nowrap}
+.notice-list{padding:6px 9px;display:grid;gap:5px;min-width:0}
+.notice-line{--notice-ink:#2b5687;--notice-bg:#edf5ff;--notice-accent:#5084ce;display:flex;justify-content:space-between;align-items:center;gap:8px;border-left:4px solid var(--notice-accent);border-radius:7px;background:var(--notice-bg);color:var(--notice-ink);padding:7px 10px;min-width:0;text-align:left}
+.notice-pink{--notice-ink:#98253f;--notice-bg:#fff0f1;--notice-accent:#d6435e}
+.notice-blue{--notice-ink:#245386;--notice-bg:#edf5ff;--notice-accent:#4c86d4}
+.notice-green{--notice-ink:#216648;--notice-bg:#eaf8ef;--notice-accent:#2ba16b}
+.notice-yellow{--notice-ink:#785611;--notice-bg:#fff8e3;--notice-accent:#dfaa34}
+.notice-purple{--notice-ink:#65409a;--notice-bg:#f3edff;--notice-accent:#9563ce}
+.notice-orange{--notice-ink:#92501d;--notice-bg:#fff1e6;--notice-accent:#e28639}
+.notice-copy{min-width:0;flex:1;overflow-wrap:anywhere}
+.notice-title-row{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.notice-copy strong{font-size:.8rem;line-height:1.35;color:inherit;font-weight:800}
+.notice-copy p{font-size:.73rem;line-height:1.45;margin:3px 0 0;color:inherit;white-space:pre-wrap}
+.notice-meta{font-size:.63rem;font-weight:600;color:inherit;opacity:.9;display:inline-block;margin-top:2px}
+.notice-actions{display:flex;gap:5px;flex-shrink:0;align-self:flex-start}
+.notice-actions button{background:rgba(255,255,255,.75);border:1px solid color-mix(in srgb,var(--notice-accent) 25%,white);border-radius:6px;color:var(--notice-ink);font-size:.64rem;font-weight:700;min-height:28px;padding:3px 7px;cursor:pointer}
+.notice-history{border-top:1px solid #eceaf3;padding:5px 9px}
+.notice-history>summary{font-size:.69rem;color:#605080;cursor:pointer;font-weight:700;padding:5px 0}
+.notice-history .notice-list{padding:4px 0}
+.notice-empty{font-size:.73rem;color:#69677b;margin:3px 4px;padding:2px}
+.notice-colour-field{padding:10px;border:1px solid #dedbea;border-radius:10px;margin:8px 0}
+.notice-colour-options{display:flex;gap:5px;flex-wrap:wrap}
+.notice-colour-options>label{display:flex;align-items:center;gap:5px;padding:6px 8px;border-radius:8px;background:var(--notice-bg);color:var(--notice-ink);font-size:.74rem;cursor:pointer;border:1px solid color-mix(in srgb,var(--notice-accent) 25%,white)}
+.notice-colour-options input{width:auto;min-width:0;accent-color:var(--notice-accent)}
+.notice-dialog #noticePreview{margin:7px 0}
+@media(max-width:760px){#view-home .family-noticeboard{order:1;margin:0}.family-noticeboard-head{padding:7px 9px}.notice-list{padding:5px 7px}.notice-line{padding:6px 7px;gap:5px}.notice-copy strong{font-size:.77rem}.notice-copy p{font-size:.72rem}.notice-actions button{padding:4px 6px;min-height:30px}}

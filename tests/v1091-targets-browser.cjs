@@ -357,6 +357,43 @@ async function main(){
   assert(await goal.getByText("All work completed").isVisible());
   await page.screenshot({path:path.join(out,"mobile-completed-project.png"),fullPage:true});
   assert.deepEqual(errors,[]);await context.close();
+  // New allocation editor: no mutation to the expense register or contributions.
+  run=await setup({width:390,height:844},permissions,'earlier-spending','ADMIN',true,true,7);({page,context,errors}=run);
+  await page.evaluate(()=>goTo("targets"));
+  const allocationGoal=page.locator('[data-target-id="T2"]');
+  await allocationGoal.locator('[data-action="allocate-earlier"]').click();
+  assert((await page.locator('#earlierSpendRecorded').innerText()).includes("₹2,50,000.00"));
+  assert.equal(await page.locator('#earlierSpendTotal').inputValue(),"0");
+  await page.locator('#earlierSpendAll').click();
+  await page.locator('#earlierSpendTemplate').click();
+  assert.equal(await page.locator('.earlier-row').count(),7);
+  await page.locator('.earlier-amount').first().fill("100000");
+  await page.locator('.earlier-amount').nth(1).fill("160000");
+  await page.locator('#earlierSpendConfirm').check();
+  assert(await page.locator('#earlierSpendSave').isDisabled());
+  await page.locator('.earlier-amount').nth(1).fill("80000");
+  assert((await page.locator('#earlierSpendLeft').innerText()).includes("₹70,000.00"));
+  await page.locator('.earlier-details').first().fill("Demo brickwork only");
+  await checkWidth(page,"Earlier spending editor");
+  await page.screenshot({path:path.join(out,"mobile-earlier-spending.png"),fullPage:false});
+  await page.locator('#earlierSpendSave').click();
+  await page.locator('#earlierSpendDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>JSON.parse(state.data.targets.find(t=>t.id==="T2").planJson).historicalSpent===250000);
+  const alloc=JSON.parse(run.data.targets[1].planJson);
+  assert.equal(alloc.version,6);assert.equal(alloc.phases[0].status,"PLANNED");assert.equal(alloc.phases[0].progress,0);
+  assert.equal(run.data.targets[1].currentAmount,250000);assert.equal(run.expenseWrites.length,0);
+  await allocationGoal.locator('[data-action="allocate-earlier"]').click();
+  assert.equal(await page.locator('.earlier-amount').first().inputValue(),"100000");
+  await page.locator('#earlierSpendDialog [data-close]').first().click();
+  await allocationGoal.locator('[data-action="correct-target-amount"]').click();
+  await page.locator('#targetCorrectionAmount').fill("249999");
+  await page.locator('#targetCorrectionReason').fill("Invalid correction");
+  await page.locator('#targetCorrectionSave').click();
+  assert(await page.locator('#targetCorrectionDialog').isVisible());
+  assert(!run.requests.includes("adjustTargetAmount"));
+  await page.locator('#targetCorrectionDialog [data-close]').first().click();
+  await page.screenshot({path:path.join(out,"mobile-earlier-dashboard.png"),fullPage:true});
+  assert.deepEqual(errors,[]);await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");
  }finally{await browser.close();}
 }

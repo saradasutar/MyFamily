@@ -2728,3 +2728,57 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
  #targetDialog .subproject-task-row [data-task-remove]{grid-column:3;grid-row:2}
  #targetDialog .subproject-task-editor{padding:9px}
 }
+
+/* Project monitoring: compact operational view and touch-friendly quick status editor. */
+.target-amount-edit{display:flex;width:max-content;max-width:100%}
+.work-filter-label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;margin:8px 0;border:1px solid #d8e6e3;border-radius:12px;background:#f3faf8;font-size:.84rem;color:#17554d;font-weight:750}
+.work-filter-label select{min-width:0;width:auto;max-width:60%;padding:6px 9px;min-height:38px;font-size:.84rem}
+.work-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:9px 0 10px}
+.work-count{border-radius:9px;padding:7px 3px;text-align:center;border:1px solid transparent;min-width:0}
+.work-count strong{display:block;font-size:1.1rem;line-height:1.1;font-weight:800}
+.work-count small{display:block;font-size:.64rem;font-weight:700;margin-top:4px;white-space:normal;line-height:1.15}
+.work-count-planned{background:#ede8fc;color:#5943a0;border-color:#dfd7f5}
+.work-count-working{background:#fff1d4;color:#945908;border-color:#f3e0b5}
+.work-count-done{background:#ddf5e7;color:#176340;border-color:#c9e9d4}
+.work-count-late{background:#fde9e9;color:#ac3343;border-color:#f6d4d9}
+.work-timeline{background:#fff;border:1px solid #dce9e4;border-radius:11px;margin:0 0 12px;padding:9px 10px;min-width:0}
+.work-timeline summary{display:flex!important;justify-content:space-between;align-items:center;gap:5px;cursor:pointer;color:#155c51;font-size:.78rem}
+.work-timeline summary span{font-size:.67rem;color:#54665f;font-weight:600}
+.work-timeline summary::-webkit-details-marker{display:none}
+.work-timeline ul{list-style:none;margin:6px 0 0;padding:0}
+.work-timeline li{display:grid;grid-template-columns:8px minmax(0,1fr) auto auto;align-items:center;gap:6px;padding:8px 0;border-top:1px solid #e9efec;min-width:0}
+.work-timeline li strong{display:block;color:#213c37;font-size:.76rem;overflow-wrap:anywhere}
+.work-timeline li small{display:block;color:#5c6a67;font-size:.63rem;line-height:1.2;overflow-wrap:anywhere}
+.work-timeline-dot{height:8px;width:8px;border-radius:50%;background:#6e56bf}
+.work-timeline-red .work-timeline-dot{background:#c2384a}.work-timeline-amber .work-timeline-dot{background:#ad710c}
+.work-timeline-date{text-align:right;white-space:nowrap;font-size:.67rem;font-weight:780;color:#5d6470}.work-timeline-red .work-timeline-date{color:#a32c3b}.work-timeline-amber .work-timeline-date{color:#946008}
+.work-next-update{border:1px solid #c9dfd9;background:#eaf8f4;color:#14675b;border-radius:7px;font-size:.66rem;font-weight:750;padding:5px;min-height:32px}
+.work-more-pending{font-size:.69rem;color:#64736e}.work-all-done{background:#e5f6eb;color:#166741;border-radius:8px;padding:7px 10px;margin-bottom:10px;font-weight:750;font-size:.8rem}
+#view-targets .phase-status-update{border:1px solid currentColor;background:#ffffffb8;color:inherit;border-radius:6px;min-height:32px;padding:4px 5px;margin-top:6px;font-size:.68rem;font-weight:800;max-width:100%}
+#view-targets .phase-mini-progress{height:4px;background:#00000013;border-radius:20px;margin:5px 0;overflow:hidden}
+#view-targets .phase-mini-progress i{display:block;height:100%;background:currentColor;border-radius:20px}
+#view-targets .phase-late,#view-targets .phase-budget-variance.over{color:#a92436;font-weight:800}
+#view-targets .phase-budget-variance.within{color:#14634b;font-weight:750}
+.phase-quick-project{font-size:.88rem;color:#59666b;margin:0 0 6px}
+.quick-status-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:5px 0 10px}
+.quick-status-options button{min-height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 3px;border:1px solid #d9dbe5;border-radius:11px;font-size:.78rem;font-weight:750;background:#f6f6fa;color:#5f6475;line-height:1.1}
+.quick-status-options button span{font-size:1.25rem;line-height:1}
+.quick-status-options button[data-quick-status=PLANNED][aria-pressed=true]{background:#ece6fb;color:#573ea4;border:2px solid #7962c6}
+.quick-status-options button[data-quick-status=IN_PROGRESS][aria-pressed=true]{background:#fff0cf;color:#885609;border:2px solid #bc8d27}
+.quick-status-options button[data-quick-status=COMPLETED][aria-pressed=true]{background:#dff4e5;color:#176741;border:2px solid #3b9764}
+.quick-progress-panel{background:#f1f9f6;border:1px solid #d7e9e3;border-radius:12px;padding:10px 12px;margin:6px 0 10px}
+.quick-progress-panel>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#phaseQuickProgressText{color:#135b50;font-size:1.05rem}
+.phase-percent-label{display:flex!important;align-items:center;gap:5px;font-size:.74rem;white-space:nowrap;margin:0!important}
+#phaseQuickPercent{max-width:76px;padding:7px;min-height:40px;text-align:center;font-weight:750}
+.quick-progress-track{height:8px;background:#d6e8e3;margin-top:9px;border-radius:20px;overflow:hidden}
+.quick-progress-track i{height:100%;display:block;border-radius:20px;background:linear-gradient(90deg,#0c8176,#55b8ac);transition:width .15s}
+.phase-auto-field:not(.hidden){display:flex!important;align-items:center;gap:9px;padding:10px;background:#f6f3fe;border:1px solid #e4def7;border-radius:10px;color:#53428f;margin-bottom:9px}
+.phase-auto-field input{width:21px!important;height:21px!important;min-height:0!important;flex:none;accent-color:#6650b7}
+.phase-auto-field strong,.phase-auto-field small{display:block;font-size:.79rem}.phase-auto-field small{font-size:.69rem;margin-top:3px}
+#phaseQuickTasks h4{font-size:.86rem;color:#244b43;margin:8px 0 5px}
+.phase-quick-task{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(110px,44%);align-items:center;gap:6px;border-bottom:1px solid #e9e9ef;padding:8px 0;margin:0!important}
+.phase-quick-task strong,.phase-quick-task small{display:block;font-size:.8rem;overflow-wrap:anywhere}.phase-quick-task small{font-size:.67rem;color:#67717a}
+.phase-quick-task select{width:100%;min-width:0;font-size:.78rem;padding:8px 5px;min-height:40px}
+.work-quick-hint{font-size:.78rem;color:#17675c;line-height:1.35;padding:7px 0}
+.work-quick-hint.work-hint-error{color:#ad2538;font-weight:750}

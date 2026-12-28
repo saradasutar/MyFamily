@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.97";
+const FRONTEND_VERSION = "1.0.98";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -1469,8 +1469,13 @@ function bindForms() {
   $("viewExpenseReport").addEventListener("click", viewExpenseRange);
   $("incomeForm").addEventListener("submit", saveIncome);
   $("targetForm").addEventListener("submit", saveTarget);
-  ["targetStatusFilter","targetSort"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
+  ["targetStatusFilter","targetSort","targetWorkFilter"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
   $("targetSearch").addEventListener("input",renderTargets);
+  $("phaseQuickForm").addEventListener("submit",saveQuickPhase);
+  $("phaseQuickStatus").addEventListener("click",function(event){const b=event.target.closest("[data-quick-status]");if(!b)return;const status=b.dataset.quickStatus; $("phaseQuickAuto").checked=false; $("phaseQuickState").value=status;const input=$("phaseQuickPercent");if(status==="PLANNED")input.value=0;else if(status==="COMPLETED")input.value=100;else if(Number(input.value)===100)input.value=0;renderQuickPhasePreview();});
+  $("phaseQuickPercent").addEventListener("input",function(){const p=Number($("phaseQuickPercent").value);if(Number.isInteger(p)&&p>=0&&p<=100)$("phaseQuickState").value=p===100?"COMPLETED":p===0&&$("phaseQuickState").value==="PLANNED"?"PLANNED":"IN_PROGRESS";renderQuickPhasePreview();});
+  $("phaseQuickAuto").addEventListener("change",renderQuickPhasePreview);
+  $("phaseQuickTasks").addEventListener("change",renderQuickPhasePreview);
   $("targetProjectSelect").addEventListener("change",changeTargetProject);
   $("targetJumpGoal").addEventListener("click",function(){jumpTargetEditor("goal");});
   $("targetJumpPhases").addEventListener("click",function(){jumpTargetEditor("phases");});
@@ -1683,6 +1688,7 @@ function bindActions() {
     }
     if (action === "plan-target") editTarget(id,true);
     if (action === "edit-target-phase") editTarget(id,true,Number(button.dataset.phaseIndex));
+    if (action === "quick-phase-progress") openQuickPhase(id,Number(button.dataset.phaseIndex),button.dataset.quickStart==="true");
     if (action === "delete-target") { const item=state.data.targets.find(function(x){return x.id===id;}); if(item&&mayDelete(item)) confirmDelete("deleteTarget", id, "Permanently delete this target and its contribution history?"); }
     if (action === "edit-date") editImportantDate(id);
     if (action === "delete-date") confirmDelete("deleteImportantDate", id, "Delete this reminder?");
@@ -3573,6 +3579,91 @@ function changeTargetProject(){
   phases.forEach(p=>{const matches=available.filter(row=>normalize(row.name)===normalize(p.title)&&!used.has(row.id));p.projectPhaseId=matches.length===1?matches[0].id:"";if(p.projectPhaseId)used.add(p.projectPhaseId);});
   renderTargetPhaseEditor(phases);
 }
+// Work status and budget are independent. An overdue task also makes its phase overdue.
+function phaseIsOverdue(phase,today){
+  return phase.status!=="COMPLETED"&&((!!phase.dueDate&&phase.dueDate<today)||(phase.tasks||[]).some(t=>t.status!=="COMPLETED"&&t.dueDate&&t.dueDate<today));
+}
+function phaseMatchesWorkFilter(phase,filter,today){
+  return !filter||(filter==="OVERDUE"?phaseIsOverdue(phase,today):phase.status===filter);
+}
+function checklistPhaseState(tasks){
+  const done=tasks.filter(t=>t.status==="COMPLETED").length;
+  return {status:!tasks.length?"PLANNED":done===tasks.length?"COMPLETED":tasks.some(t=>t.status!=="PLANNED")?"IN_PROGRESS":"PLANNED",progress:tasks.length?Math.round(100*done/tasks.length):0};
+}
+function overallPhaseStatus(phases,fallback){
+  return !phases.length?fallback:phases.every(p=>p.status==="COMPLETED")?"COMPLETED":phases.every(p=>p.status==="PLANNED")?"PLANNED":"IN_PROGRESS";
+}
+function phasePendingTimeline(phases){
+  const pending=[];
+  phases.forEach((p,index)=>{
+    if(p.status==="COMPLETED")return;
+    const tasks=(p.tasks||[]).filter(t=>t.status!=="COMPLETED");
+    if(tasks.length)tasks.forEach(t=>pending.push({index,title:t.title,phase:p.title,date:t.dueDate||p.dueDate||"",status:t.status}));
+    else pending.push({index,title:p.title,phase:"",date:p.dueDate||"",status:p.status});
+  });
+  return pending.sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||Number(b.status==="IN_PROGRESS")-Number(a.status==="IN_PROGRESS")||a.index-b.index);
+}
+function targetWorkOverview(item,plan,today){
+  if(!plan.phases.length)return "";
+  const counts=[["PLANNED","Planned","planned"],["IN_PROGRESS","In progress","working"],["COMPLETED","Done","done"],["OVERDUE","Overdue","late"]].map(([key,label,tone])=>'<div class="work-count work-count-'+tone+'"><strong>'+plan.phases.filter(p=>phaseMatchesWorkFilter(p,key,today)).length+'</strong><small>'+label+'</small></div>').join("");
+  const upcoming=phasePendingTimeline(plan.phases);
+  const timeline=upcoming.slice(0,3).map((entry,i)=>{
+    const due=targetDueInfo(entry.date,today,false);
+    return '<li class="work-timeline-'+due.tone+'"><span class="work-timeline-dot"></span><div><strong>'+h(entry.title)+'</strong>'+(entry.phase?'<small>'+h(entry.phase)+'</small>':"")+'</div><div class="work-timeline-date"><span>'+h(due.label)+'</span>'+(entry.date?'<small>'+h(formatDate(entry.date))+'</small>':"")+'</div>'+(mayDelete(item)&&targetSubprojectsSupported()?'<button type="button" class="work-next-update" data-action="quick-phase-progress" data-id="'+h(item.id)+'" data-phase-index="'+entry.index+'" aria-label="Update '+h(entry.title)+'">Update</button>':"")+'</li>';
+  }).join("");
+  return '<div class="work-counts">'+counts+'</div>'+(upcoming.length?'<details class="work-timeline" open><summary><strong>Next work &amp; deadlines</strong><span>'+upcoming.length+' pending</span></summary><ul>'+timeline+'</ul>'+(upcoming.length>3?'<small class="work-more-pending">Showing the next 3; see all sub-projects below.</small>':"")+'</details>':'<div class="work-all-done">✓ All work completed</div>');
+}
+function phaseBudgetNote(phase,actual,planned){
+  if(!(phase.budget>0)||actual===null)return "";
+  const remaining=Math.round((phase.budget-actual-(planned||0))*100)/100;
+  return '<small class="phase-budget-variance '+(remaining<0?"over":"within")+'">'+h(money(Math.abs(remaining)))+(remaining<0?" over budget":" left")+(planned?" after planned":"")+'</small>';
+}
+function openQuickPhase(id,index,start){
+  const item=state.data.targets.find(t=>t.id===id);if(!item||!mayDelete(item)||!hasModuleAccess("TARGETS")||!targetSubprojectsSupported())return;
+  const plan=targetPlanFor(item),phase=plan.phases[index];if(!phase)return;
+  state.quickTargetPhase={id,index,updatedAt:String(item.updatedAt||""),plan};
+  $("phaseQuickTitle").textContent=phase.title;
+  $("phaseQuickProject").textContent=item.title+(phase.dueDate?" · Due "+formatDate(phase.dueDate):"");
+  $("phaseQuickState").value=phase.status;$("phaseQuickPercent").value=phase.progress;
+  const tasks=phase.tasks||[],derived=checklistPhaseState(tasks);
+  $("phaseQuickAuto").checked=!!tasks.length&&derived.status===phase.status&&derived.progress===phase.progress;
+  $("phaseQuickAutoField").classList.toggle("hidden",!tasks.length);
+  $("phaseQuickTasks").innerHTML=tasks.length?'<h4>Work items</h4>'+tasks.map((t,i)=>'<label class="phase-quick-task"><span><strong>'+h(t.title)+'</strong>'+(t.dueDate?'<small>Due '+h(formatDate(t.dueDate))+'</small>':"")+'</span><select data-quick-task-index="'+i+'" aria-label="'+h(t.title)+' status">'+["PLANNED","IN_PROGRESS","COMPLETED"].map(k=>'<option value="'+k+'"'+(t.status===k?" selected":"")+'>'+h(k==="PLANNED"?"Planned":targetPlanLabel(k))+'</option>').join("")+'</select></label>').join(""):"";
+  if(start){$("phaseQuickAuto").checked=false;$("phaseQuickState").value="IN_PROGRESS";$("phaseQuickPercent").value=0;}
+  renderQuickPhasePreview();openDialog("phaseQuickDialog");
+}
+function quickPhaseTasks(){
+  const draft=state.quickTargetPhase;if(!draft)return [];
+  return (draft.plan.phases[draft.index].tasks||[]).map((t,i)=>({...t,status:$("phaseQuickTasks").querySelector('[data-quick-task-index="'+i+'"]').value}));
+}
+function renderQuickPhasePreview(){
+  const tasks=quickPhaseTasks(),automatic=tasks.length>0&&$("phaseQuickAuto").checked,status=$("phaseQuickState"),percent=$("phaseQuickPercent"),derived=checklistPhaseState(tasks);
+  if(automatic){status.value=derived.status;percent.value=derived.progress;}
+  percent.disabled=automatic;
+  all("[data-quick-status]",$("phaseQuickStatus")).forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.quickStatus===status.value)));
+  const n=Number(percent.value),valid=percent.value!==""&&Number.isInteger(n)&&n>=0&&n<=100,blocked=status.value==="COMPLETED"&&tasks.some(t=>t.status!=="COMPLETED");
+  const shown=valid?n:0;
+  $("phaseQuickProgressText").textContent=shown+"% · "+(status.value==="PLANNED"?"Planned":targetPlanLabel(status.value));
+  $("phaseQuickFill").style.width=shown+"%";
+  $("phaseQuickHint").textContent=blocked?"Finish all work items before completing this sub-project.":tasks.length?tasks.filter(t=>t.status==="COMPLETED").length+" of "+tasks.length+" work items completed.":"Progress tracks actual work, not spending.";
+  $("phaseQuickHint").classList.toggle("work-hint-error",blocked);
+  $("phaseQuickSave").disabled=!valid||blocked;
+}
+async function saveQuickPhase(event){
+  event.preventDefault();const draft=state.quickTargetPhase;
+  if(!draft||$("phaseQuickSave").disabled||!hasModuleAccess("TARGETS")||!targetSubprojectsSupported())return;
+  const item=state.data.targets.find(t=>t.id===draft.id);
+  if(!item||!mayDelete(item))return;
+  if(String(item.updatedAt||"")!==draft.updatedAt)return toast("This project changed. Close and reopen the update.","error");
+  const status=$("phaseQuickState").value,progress=Number($("phaseQuickPercent").value),tasks=quickPhaseTasks();
+  if(!Number.isInteger(progress)||progress<0||progress>100||status==="COMPLETED"&&tasks.some(t=>t.status!=="COMPLETED"))return;
+  const plan=normalizeTargetPlan(draft.plan);
+  Object.assign(plan.phases[draft.index],{status,progress,tasks});
+  plan.status=overallPhaseStatus(plan.phases,plan.status);
+  $("phaseQuickSave").disabled=true;
+  try{await mutate("updateTargetPlan",{id:item.id,title:item.title,targetAmount:item.targetAmount,category:item.category,dueDate:item.dueDate,ownerId:item.ownerId,notes:item.notes||"",plan,createMissingExpensePhases:false,expectedUpdatedAt:draft.updatedAt},"Work progress updated.","phaseQuickDialog");}
+  finally{if($("phaseQuickDialog").open)renderQuickPhasePreview();else $("phaseQuickSave").disabled=false;}
+}
 function renderTargets(){
   const items=hasModuleAccess("TARGETS")?state.data.targets:[],today=todayIso(),totals=targetSummaryTotals(items);
   const entries=items.map(function(item){const funding=targetFunding(item),plan=targetPlanFor(item),done=plan.phases.filter(function(p){return p.status==="COMPLETED";}).length;return {item,funding,plan,done,due:targetDueInfo(item.dueDate,today,plan.status==="COMPLETED")};});
@@ -3581,21 +3672,22 @@ function renderTargets(){
     ["Total goal",money(totals.target),"purple"],["Saved",money(totals.saved),"teal"],["Still needed",money(totals.remaining),"amber"],["Completed",completed+" / "+items.length,"green"]
   ].map(function(x){return '<div class="target-stat target-stat-'+x[2]+'"><small>'+h(x[0])+'</small><strong>'+h(x[1])+'</strong></div>';}).join(""):"";
   $("targetSyncNote").textContent=targetPlansSynced()?"Funding and completion plans are shared with your family.":"Savings are shared. Completion plans are stored on this device until the backend upgrade is installed.";
-  const query=normalize($("targetSearch").value),filter=$("targetStatusFilter").value,sort=$("targetSort").value;
-  const visible=entries.filter(function(e){const x=e.item;return (!query||normalize([x.title,x.category,memberName(x.ownerId),x.notes].join(" ")).includes(query))&&(!filter||(filter==="funding"&&!e.funding.funded)||(filter==="funded"&&e.funding.funded)||(filter==="progress"&&e.plan.status==="IN_PROGRESS")||(filter==="completed"&&e.plan.status==="COMPLETED")||(filter==="overdue"&&e.due.days!==null&&e.due.days<0&&e.plan.status!=="COMPLETED"));});
+  const query=normalize($("targetSearch").value),filter=$("targetStatusFilter").value,sort=$("targetSort").value,workFilter=$("targetWorkFilter").value;
+  const visible=entries.filter(function(e){const x=e.item;return (!query||normalize([x.title,x.category,memberName(x.ownerId),x.notes].join(" ")).includes(query))&&(!filter||(filter==="funding"&&!e.funding.funded)||(filter==="funded"&&e.funding.funded)||(filter==="planned"&&e.plan.status==="PLANNED")||(filter==="progress"&&e.plan.status==="IN_PROGRESS")||(filter==="completed"&&e.plan.status==="COMPLETED")||(filter==="overdue"&&(e.due.days!==null&&e.due.days<0&&e.plan.status!=="COMPLETED"||e.plan.phases.some(p=>phaseIsOverdue(p,today)))));});
   visible.sort(function(a,b){if(sort==="newest")return String(b.item.createdAt||"").localeCompare(String(a.item.createdAt||""));if(sort==="remaining")return b.funding.remaining-a.funding.remaining;return String(a.item.dueDate||"9999").localeCompare(String(b.item.dueDate||"9999"));});
   $("targetGrid").innerHTML=visible.map(function(e){
     const x=e.item,f=e.funding,p=e.plan,phaseMetrics=targetPhaseMetrics(p,x.targetAmount),phaseCount=phaseMetrics.count,phasePct=phaseMetrics.progress;
     const spent=allocatedSpend(p.phases),project=linkedProjectFor(p); const financialLabel=f.surplus>0?"Overfunded":f.funded?"Funded":f.saved>0?"Funding":"Not funded";
     const phaseRows=p.phases.map(function(phase,i){
+      if(!phaseMatchesWorkFilter(phase,workFilter,today))return "";
       const tone=phase.status==="COMPLETED"?"green":phase.status==="IN_PROGRESS"?"teal":"purple",spent=phaseSpend(phase.details),phaseId=phase.projectPhaseId||"",ledger=project&&phaseId&&majorPlanPhaseById(phaseId)?projectRegisterTotals(project.id,phaseId):null,dates=[phase.startDate,phase.dueDate].filter(Boolean).map(formatDate).join(" → ");
-      return '<tr class="phase-read-'+tone+'"><td class="phase-read-name">'+(mayDelete(x)?'<button type="button" class="phase-name-edit" data-action="edit-target-phase" data-id="'+h(x.id)+'" data-phase-index="'+i+'">'+h(phase.title)+' <span aria-hidden="true">✎</span></button>':'<strong>'+h(phase.title)+'</strong>')+(dates?'<small>'+h(dates)+'</small>':"")+(spent.notes?'<small class="phase-read-notes">'+h(spent.notes)+'</small>':"")+subprojectTasksRead(phase)+(ledger&&activeQuickExpenseProject(project.id)&&majorPlanPhaseById(phaseId).active!==false?'<button type="button" class="phase-quick-paid" data-action="goal-project-paid" data-id="'+h(project.id)+'" data-phase="'+h(phaseId)+'">＋ Expense</button>':"")+'</td><td><span class="phase-read-status">'+h(targetPlanLabel(phase.status))+'</span><small>'+phase.progress+'%</small></td><td class="phase-read-money"><strong>'+h(money(phase.budget))+'</strong><small>'+(project?(ledger?h(money(ledger.paid))+' paid<br>'+h(money(ledger.planned))+' planned'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':''):'Map expense phase'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':'')):h(money(spent.amount))+(p.projectId?' earlier allocation':' spent'))+'</small></td></tr>';
+      return '<tr class="phase-read-'+tone+'"><td class="phase-read-name">'+(mayDelete(x)?'<button type="button" class="phase-name-edit" data-action="edit-target-phase" data-id="'+h(x.id)+'" data-phase-index="'+i+'">'+h(phase.title)+' <span aria-hidden="true">✎</span></button>':'<strong>'+h(phase.title)+'</strong>')+(dates?'<small>'+h(dates)+'</small>':"")+(spent.notes?'<small class="phase-read-notes">'+h(spent.notes)+'</small>':"")+subprojectTasksRead(phase)+(ledger&&activeQuickExpenseProject(project.id)&&majorPlanPhaseById(phaseId).active!==false?'<button type="button" class="phase-quick-paid" data-action="goal-project-paid" data-id="'+h(project.id)+'" data-phase="'+h(phaseId)+'">＋ Expense</button>':"")+'</td><td><span class="phase-read-status">'+h(targetPlanLabel(phase.status))+'</span><small>'+phase.progress+'%</small><div class="phase-mini-progress"><i style="width:'+phase.progress+'%"></i></div>'+(phaseIsOverdue(phase,today)?'<small class="phase-late">Overdue</small>':"")+(mayDelete(x)&&targetSubprojectsSupported()?'<button type="button" class="phase-status-update" data-action="quick-phase-progress" data-id="'+h(x.id)+'" data-phase-index="'+i+'" data-quick-start="'+(phase.status==="PLANNED")+'">'+(phase.status==="PLANNED"?"Start":phase.status==="COMPLETED"?"Update":"Update")+'</button>':"")+'</td><td class="phase-read-money"><strong>'+h(money(phase.budget))+'</strong><small>'+(project?(ledger?h(money(ledger.paid))+' paid<br>'+h(money(ledger.planned))+' planned'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':''):'Map expense phase'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':'')):h(money(spent.amount))+(p.projectId?' earlier allocation':' spent'))+'</small>'+phaseBudgetNote(phase,project?ledger?ledger.paid:null:p.projectId?null:spent.amount,ledger?ledger.planned:0)+'</td></tr>';
     }).join("");
     const edit=mayDelete(x),localPlan=(!targetPlansSynced()||!x.planJson)&&!!localTargetPlan(x);
     return '<article class="target-card target-planner-card" data-target-id="'+h(x.id)+'"><div class="target-card-heading"><div class="target-card-category"><span class="target-category-icon">'+h(({Home:"⌂",Travel:"✈",Savings:"₹",Education:"▤",Health:"✚",Purchase:"◇",Celebration:"✦"})[x.category]||"◎")+'</span><span>'+h(x.category||"Family goal")+' · '+h(memberName(x.ownerId))+'</span></div><span class="target-chip target-tone-'+e.due.tone+'">'+h(e.due.label)+'</span></div><h3>'+h(x.title)+'</h3><div class="target-due-date">'+(x.dueDate?'Due '+h(formatDate(x.dueDate)):"No date set")+'</div>'+
       '<div class="target-funding-block"><div class="target-section-label"><strong>Funding</strong><span class="target-chip target-tone-'+(f.funded?"green":"purple")+'">'+h(financialLabel)+' · '+f.percent+'%</span></div><div class="target-funding-values"><div><small>Contributed / recorded</small><strong>'+h(money(f.saved))+'</strong>'+(edit&&targetSubprojectsSupported()?'<button type="button" class="target-amount-edit" data-action="correct-target-amount" data-id="'+h(x.id)+'">✎ Edit amount</button>':"")+'</div><div><small>Target</small><strong>'+h(money(f.target))+'</strong></div></div><div class="target-progress-track" role="progressbar" aria-label="Funding" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+f.bar+'"><div class="target-progress-fill '+(f.funded?"funded":"")+'" style="width:'+f.bar+'%"></div></div><div class="target-funding-balance '+(f.surplus?"positive":"")+'">'+h(f.surplus?money(f.surplus)+" surplus":f.funded?"Funding goal reached":money(f.remaining)+" still needed")+'</div></div>'+
       (spent&&!p.projectId?'<div class="spent-box"><strong>Spent '+h(money(spent))+' · '+(f.target?Number((100*spent/f.target).toFixed(2)):0)+'% of budget</strong><br>Unspent funds '+h(money(f.saved-spent))+' · '+(spent>f.target?'Over budget ':'Budget left ')+h(money(Math.abs(f.target-spent)))+'</div>':"")+
-      '<div class="target-completion-block"><div class="target-section-label"><strong>Sub-projects &amp; completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details" open><summary>'+e.done+' of '+phaseCount+(targetSubprojectsSupported()?' sub-projects complete · ':' phases complete · ')+phasePct+'% work</summary><div class="phase-read-wrap"><table class="phase-read-table"><thead><tr><th>Sub-project</th><th>Status</th><th>Budget / paid</th></tr></thead><tbody>'+phaseRows+'</tbody></table></div></details>':'<small class="target-no-phases">No sub-projects added'+(edit?" · Add one to start planning.":".")+'</small>')+(edit&&targetSubprojectsSupported()?'<div class="subproject-action-bar"><button type="button" class="primary-button" data-action="add-target-subproject" data-id="'+h(x.id)+'">＋ Sub-project</button><button type="button" class="secondary-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Manage plan</button></div>':"")+(phaseCount&&phaseMetrics.budget>0?'<small class="target-plan-budget">Phase budget '+h(money(phaseMetrics.budget))+' · '+h(phaseMetrics.overallocated?money(phaseMetrics.overallocated)+" over target":money(phaseMetrics.unallocated)+" unallocated")+'</small>':"")+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+
+      '<div class="target-completion-block"><div class="target-section-label"><strong>Sub-projects &amp; completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details" open><summary>'+e.done+' of '+phaseCount+(targetSubprojectsSupported()?' sub-projects complete · ':' phases complete · ')+phasePct+'% work</summary>'+targetWorkOverview(x,p,today)+'<div class="phase-read-wrap"><table class="phase-read-table"><thead><tr><th>Sub-project</th><th>Status</th><th>Budget / paid</th></tr></thead><tbody>'+(phaseRows||'<tr><td colspan="3">No sub-projects match this work filter.</td></tr>')+'</tbody></table></div></details>':'<small class="target-no-phases">No sub-projects added'+(edit?" · Add one to start planning.":".")+'</small>')+(edit&&targetSubprojectsSupported()?'<div class="subproject-action-bar"><button type="button" class="primary-button" data-action="add-target-subproject" data-id="'+h(x.id)+'">＋ Sub-project</button><button type="button" class="secondary-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Manage plan</button></div>':"")+(phaseCount&&phaseMetrics.budget>0?'<small class="target-plan-budget">Phase budget '+h(money(phaseMetrics.budget))+' · '+h(phaseMetrics.overallocated?money(phaseMetrics.overallocated)+" over target":money(phaseMetrics.unallocated)+" unallocated")+'</small>':"")+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+
       goalProjectPanel(x,p)+(edit&&targetDetailedPlansSynced()&&!p.projectId?'<button class="secondary-button work-log" data-action="record-work" data-id="'+h(x.id)+'">Record spending &amp; work done</button>':"")+
       (x.notes?'<details class="target-notes"><summary>Notes</summary><p>'+h(x.notes)+'</p></details>':"")+'<div class="target-planner-actions"><button class="primary-button" data-action="contribute" data-id="'+h(x.id)+'">＋ Savings</button>'+(edit?'<button class="secondary-button target-edit-button" data-action="edit-target" data-id="'+h(x.id)+'">✎ Edit</button>'+(!targetSubprojectsSupported()?'<button class="secondary-button target-phases-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Work plan</button>':"")+'<details class="target-more"><summary aria-label="More target actions">⋯</summary><button class="danger-button" data-action="delete-target" data-id="'+h(x.id)+'">Delete target</button></details>':"")+'</div></article>';
   }).join("");

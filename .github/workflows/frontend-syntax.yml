@@ -48,6 +48,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myfamily-v1089-browser-screenshots
+          name: myfamily-v1090-browser-screenshots
           path: browser-test-results/
           if-no-files-found: ignore

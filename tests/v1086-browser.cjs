@@ -39,8 +39,9 @@ async function main(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
- async function setup(viewport,perms,filename,role="MEMBER"){
-   const data=fixture(perms),requests=[],errors=[];
+ async function setup(viewport,perms,filename,role="MEMBER",withProjects=false){
+   const data=fixture(perms),requests=[],errors=[],expenseWrites=[];
+   if(withProjects){data.majorPlans=[{id:"P1",name:"House construction",status:"ACTIVE",proposedAmount:10000},{id:"P2",name:"Renovation",status:"ACTIVE",proposedAmount:3000},{id:"P3",name:"Archived project",status:"ARCHIVED",proposedAmount:1000}];data.majorPlanPhases=[{id:"PH1",majorPlanId:"P1",name:"Materials",active:true,sortOrder:1},{id:"PH2",majorPlanId:"P1",name:"Archived phase",active:false,sortOrder:2},{id:"PH3",majorPlanId:"P2",name:"Painting",active:true,sortOrder:1}];}
    data.user.role=role;
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
    const page=await context.newPage();
@@ -58,7 +59,7 @@ async function main(){
      let ok=true,result={};
      if(action==='bootstrap')result=data;
      else if(action==='version')result={version};
-     else if(action==='createExpense') {data.expenses.push(expense('SAVED',payload.date,Number(payload.amount),payload.reason));result={message:'Saved'};}
+     else if(action==='createExpense') {expenseWrites.push(payload);const savedId=expenseWrites.length===1?'SAVED':'SAVED'+expenseWrites.length;data.expenses.push({...expense(savedId,payload.date,Number(payload.amount),payload.reason,payload.entryType==='PREPLANNED'?'PLANNED':'PAID'),...payload,id:savedId,amount:Number(payload.amount)});result={message:'Saved'};}
      else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
      else if(action==='updateStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else Object.assign(n,payload);}
      else if(action==='completeStickyNote'||action==='restoreStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else n.status=action==='completeStickyNote'?'COMPLETED':'ACTIVE';}
@@ -71,7 +72,7 @@ async function main(){
      await page.goto(origin+'/MyFamily/',{waitUntil:'domcontentloaded'});
      await page.locator('#appShell:not(.hidden)').waitFor({timeout:20000});
      await page.locator('#familyFinanceOverview:not(.hidden)').waitFor();
-     return {context,page,data,requests,errors};
+     return {context,page,data,requests,errors,expenseWrites};
    }catch(e){await page.screenshot({path:path.join(out,filename+'-failed.png'),fullPage:true}).catch(()=>{});await context.close();throw e;}
  }
  try {
@@ -190,6 +191,13 @@ async function main(){
   await page.locator('#expenseDialog[open] .quick-expense-mode').waitFor();
   assert(!await page.locator('#quickAddDialog').isVisible());
   assert(!await page.locator('#expenseMoreDetails').evaluate(el=>el.open));
+  await page.locator('button[data-quick-expense-scope="project"]').click();
+  assert(await page.locator('#quickExpenseNoProjects').isVisible());
+  assert.deepEqual(await page.locator('#expenseMajorPlan option').evaluateAll(els=>els.map(el=>el.value)),['']);
+  await page.locator('button[data-quick-expense-scope="regular"]').click();
+  assert(!await page.locator('#quickExpenseProjectSlot').isVisible());
+  assert(await page.locator('#expenseDialog').isVisible(),'Switching back to regular must not close the sheet');
+
   assert.equal(await page.locator('#expenseDate').inputValue(),today);
   await page.locator('[data-expense-date-offset="-1"]').click();
   assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
@@ -311,6 +319,79 @@ async function main(){
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('PASS quick add default, administrator selections, persistence, permission gating, one-tap date and repeat-save flow');
+  // Project and regular quick entries use the same single server record and original reporting paths.
+  run=await setup({width:390,height:844},permissions,'quick-project','MEMBER',true);({page,context,errors}=run);
+  await page.locator('#mobileQuickAddButton').click();
+  await page.locator('#expenseDialog[open]').waitFor();
+  assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
+  assert(!await page.locator('#expenseMajorPlan').isVisible());
+  assert(!await page.locator('#expenseMajorPlan').evaluate(el=>el.required));
+  await page.locator('button[data-quick-expense-scope="project"]').click();
+  assert(await page.locator('#quickExpenseProjectSlot #expenseMajorPlan').isVisible());
+  assert(await page.locator('#expenseMajorPlan').evaluate(el=>el.required));
+  assert.deepEqual(await page.locator('#expenseMajorPlan option').evaluateAll(els=>els.map(el=>el.value)),['','P1','P2']);
+  await page.locator('#expenseAmount').fill('125.50');
+  await page.locator('#expenseSendTo').fill('Synthetic supplier');
+  await page.locator('#expenseFromAccount').fill('Family bank');
+  await page.locator('#expenseReason').fill('Cement for project');
+  await page.locator('[data-expense-date-offset="-1"]').click();
+  await page.locator('#expenseForm .expense-save-primary').click();
+  assert.equal(run.expenseWrites.length,0,'Project must not save without a project selection');
+  assert(await page.locator('#expenseDialog').isVisible());
+  await page.locator('#expenseMajorPlan').selectOption('P1');
+  assert.deepEqual(await page.locator('#expenseMajorPlanPhase option').evaluateAll(els=>els.map(el=>el.value)),['','PH1']);
+  await page.locator('#expenseMajorPlanPhase').selectOption('PH1');
+  await page.locator('#expenseMajorPlan').selectOption('P2');
+  assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),'');
+  assert.deepEqual(await page.locator('#expenseMajorPlanPhase option').evaluateAll(els=>els.map(el=>el.value)),['','PH3']);
+  await page.locator('#expenseMajorPlan').selectOption('P1');
+  await page.locator('#expenseMajorPlanPhase').selectOption('PH1');
+  await page.screenshot({path:path.join(out,'mobile-project-expense.png')});
+  const projectDialog=await page.locator('#expenseDialog').boundingBox();
+  assert(projectDialog.width<=390&&projectDialog.height<840,'Project expense must fit mobile viewport');
+  await page.locator('#expenseSaveAnother').click();
+  await page.waitForFunction(()=>document.getElementById('expenseDialog').open&&!document.getElementById('expenseAmount').value&&!document.getElementById('expenseForm').dataset.saving);
+  assert.equal(run.expenseWrites.length,1);
+  const first=run.expenseWrites[0];
+  assert.equal(first.majorPlanId,'P1');assert.equal(first.majorPlanPhaseId,'PH1');assert.equal(first.entryType,'REGULAR');
+  assert.equal(first.date,'2026-12-20');assert.equal(first.fromAccount,'Family bank');
+  assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
+  assert.equal(await page.locator('#expenseFromAccount').inputValue(),'Family bank');
+  assert.equal(await page.locator('#expenseMajorPlan').inputValue(),'P1');
+  assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),'PH1');
+  assert.equal(await page.locator('button[data-quick-expense-scope="project"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#expenseReason').inputValue(),'');
+  assert.equal(await page.locator('#expenseSendTo').inputValue(),'');
+  await page.locator('button[data-quick-expense-scope="regular"]').click();
+  assert.equal(await page.locator('#expenseMajorPlan').inputValue(),'');
+  assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),'');
+  assert(!await page.locator('#expenseMajorPlan').isVisible());
+  await page.locator('#expenseAmount').fill('40');
+  await page.locator('#expenseSendTo').fill('Synthetic store');
+  await page.locator('#expenseReason').fill('Regular grocery');
+  await page.locator('#expenseForm .expense-save-primary').click();
+  await page.locator('#expenseDialog[open]').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>!document.getElementById('expenseForm').dataset.saving);
+  assert.equal(run.expenseWrites.length,2);
+  assert.equal(run.expenseWrites[1].majorPlanId,'');
+  assert.equal(run.expenseWrites[1].majorPlanPhaseId,'');
+  const totals=await page.evaluate(()=>({project:majorPlanTotals(majorPlanById('P1')).paid,overall:buildFamilyFinanceOverview(state.data,{expenses:true},todayIso()).spend.month,projectCount:majorPlanTotals(majorPlanById('P1')).entries.length}));
+  assert.deepEqual(totals,{project:125.5,overall:46550,projectCount:1});
+  // Fresh quick entry defaults to regular; no project context leaks from the previous form.
+  await page.locator('#mobileQuickAddButton').click();
+  assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#expenseDialog .modal-close').click();
+  // Existing advanced project fields still appear in the full form.
+  await page.locator('#mobileBottomNav [data-view="expenses"]').click();
+  await page.locator('#view-expenses [data-open="expenseDialog"]').first().click();
+  await page.locator('#expenseDialog[open]').waitFor();
+  assert(!await page.locator('#quickExpenseScope').isVisible());
+  assert(await page.locator('#expenseFullProjectSlot #expenseMajorPlan').isVisible());
+  assert(!await page.locator('#expenseMajorPlan').evaluate(el=>el.required));
+  await page.locator('#expenseDialog .modal-close').click();
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS regular/project selection, active project and phase filtering, missing project validation, exact saved links, repeat-entry context, no double counting and full-form compatibility');
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

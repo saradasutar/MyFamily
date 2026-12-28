@@ -335,7 +335,7 @@
             <button class="primary-button" data-open="targetDialog">＋ New target</button>
           </div>
           <div class="target-summary" id="targetSummary"></div>
-          <div class="target-filter-bar"><label class="target-search-label">Search targets<input id="targetSearch" type="search" placeholder="Title, category or owner"></label><label>Status<select id="targetStatusFilter"><option value="">All targets</option><option value="funding">Funding needed</option><option value="funded">Fully funded</option><option value="progress">In progress</option><option value="completed">Completed</option><option value="overdue">Overdue</option></select></label><label>Sort<select id="targetSort"><option value="due">Due date</option><option value="newest">Newest first</option><option value="remaining">Funding needed</option></select></label></div>
+          <div class="target-filter-bar"><label class="target-search-label">Search targets<input id="targetSearch" type="search" placeholder="Search targets"></label><label>Status<select id="targetStatusFilter"><option value="">All targets</option><option value="funding">Funding needed</option><option value="funded">Fully funded</option><option value="progress">In progress</option><option value="completed">Completed</option><option value="overdue">Overdue</option></select></label><label>Sort<select id="targetSort"><option value="due">Due date</option><option value="newest">Newest first</option><option value="remaining">Funding needed</option></select></label></div>
           <p class="target-sync-note" id="targetSyncNote" role="status"></p>
           <div id="targetGrid" class="target-grid"></div>
           <div id="targetEmpty" class="empty-state hidden"><span>◎</span><h3>No targets yet</h3><p>Create the first savings, purchase or family goal.</p></div>
@@ -788,10 +788,10 @@
       <div class="modal-head"><div><p class="eyebrow">FAMILY GOAL</p><h3 id="targetDialogTitle">New target</h3></div><button class="modal-close" type="button" data-close>×</button></div>
       <input type="hidden" id="targetEditId">
       <p class="target-editor-note hidden" id="targetEditorNote"></p>
-      <label>Target title<input id="targetTitle" required maxlength="80" placeholder="e.g. Kerala family trip"></label>
+      <div id="targetFinancialFields" class="target-financial-fields"><label>Target title<input id="targetTitle" required maxlength="80" placeholder="e.g. Kerala family trip"></label>
       <div class="two-fields"><label>Target amount<input id="targetAmount" type="number" min="1" step="0.01" required></label><label>Due date<input id="targetDueDate" type="date" required></label></div>
       <div class="two-fields"><label>Category<select id="targetCategory"><option>Savings</option><option>Travel</option><option>Home</option><option>Education</option><option>Health</option><option>Purchase</option><option>Celebration</option><option>Other</option></select></label><label>Owner<select id="targetOwner"></select></label></div>
-      <label>Notes<textarea id="targetNotes" rows="3" maxlength="300" placeholder="What are we working towards?"></textarea></label>
+      <label>Notes<textarea id="targetNotes" rows="2" maxlength="300" placeholder="What are we working towards?"></textarea></label></div>
       <section id="targetPlanEditor" class="target-plan-editor hidden">
         <div class="target-plan-heading"><div><h4>Completion plan</h4><small>Track actual work separately from savings.</small></div><button type="button" class="secondary-button target-template-button" id="targetTemplate">Use template</button></div>
         <label>Overall status<select id="targetPlanStatus"><option value="PLANNED">Planning</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option></select></label>

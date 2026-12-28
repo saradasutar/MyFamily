@@ -3360,7 +3360,8 @@ function renderIncome() { const items=filteredIncome(),total=items.reduce(functi
 // Funding and project completion are independent, including for overfunded goals.
 function targetFunding(item) {
   const target=Math.max(0,Math.round((Number(item.targetAmount)||0)*100)),saved=Math.max(0,Math.round((Number(item.currentAmount)||0)*100));
-  const percent=target?Math.round(saved/target*100):0;
+  const rawPercent=target?Math.round(saved/target*10000)/100:0;
+  const percent=target&&saved<target?Math.min(99.99,rawPercent):rawPercent;
   return {target:target/100,saved:saved/100,remaining:Math.max(0,target-saved)/100,surplus:Math.max(0,saved-target)/100,percent,bar:Math.min(100,percent),funded:target>0&&saved>=target};
 }
 function normalizeTargetPlan(raw) {
@@ -3420,7 +3421,7 @@ function renderTargetPhaseEditor(phases){
   $("targetAddPhase").disabled=phases.length>=24;
 }
 function resetTargetEditor(){
-  $("targetEditId").value="";$("targetEditId").dataset.updatedAt="";$("targetDialogTitle").textContent="New target";$("targetSaveButton").textContent="Create target";$("targetEditorNote").classList.add("hidden");$("targetPlanEditor").classList.add("hidden");$("targetPlanStatus").value="PLANNED";renderTargetPhaseEditor([]);
+  $("targetEditId").value="";$("targetEditId").dataset.updatedAt="";$("targetDialogTitle").textContent="New target";$("targetSaveButton").textContent="Create target";$("targetEditorNote").classList.add("hidden");$("targetPlanEditor").classList.add("hidden");$("targetFinancialFields").classList.remove("hidden");$("targetPlanStatus").value="PLANNED";renderTargetPhaseEditor([]);
   ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(id){$(id).disabled=false;});
 }
 function editTarget(id){
@@ -3431,9 +3432,9 @@ function editTarget(id){
   $("targetTitle").value=item.title||"";$("targetAmount").value=item.targetAmount;$("targetDueDate").value=item.dueDate||"";$("targetNotes").value=item.notes||"";
   if(!all("option",$("targetCategory")).some(function(o){return o.value===item.category;})){$("targetCategory").add(new Option(item.category||"Other",item.category||"Other"));}$("targetCategory").value=item.category||"Other";
   fillMemberSelect($("targetOwner"),item.ownerId||"ALL",true);if(!$("targetOwner").value&&item.ownerId){$("targetOwner").add(new Option(memberName(item.ownerId),item.ownerId));$("targetOwner").value=item.ownerId;}
-  $("targetEditorNote").textContent=synced?"Existing savings and contribution history are preserved.": "Financial details are read-only until the backend upgrade is installed. Your completion plan is saved only on this device.";$("targetEditorNote").classList.remove("hidden");
+  $("targetEditorNote").textContent=synced?"Existing savings and contribution history are preserved.": item.title+" · "+money(item.currentAmount)+" saved of "+money(item.targetAmount)+". Financial details are read-only until the backend upgrade. This completion plan is device-only.";$("targetEditorNote").classList.remove("hidden");
   ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(key){$(key).disabled=!synced;});
-  $("targetPlanEditor").classList.remove("hidden");$("targetPlanStatus").value=plan.status;renderTargetPhaseEditor(plan.phases);openDialog("targetDialog");
+  $("targetFinancialFields").classList.toggle("hidden",!synced);$("targetPlanEditor").classList.remove("hidden");$("targetPlanStatus").value=plan.status;renderTargetPhaseEditor(plan.phases);openDialog("targetDialog");
 }
 function reminderBasis(item){let value=String(item&&item.reminderBasis||item&&item.calendarSystem||"GREGORIAN").toUpperCase();if(value==="BOTH")value="GREGORIAN_SAKA";return ["GREGORIAN","SAKA","ODIA","GREGORIAN_SAKA","GREGORIAN_ODIA","SAKA_ODIA","ALL"].includes(value)?value:"GREGORIAN";}
 function reminderBasisIncludes(value,calendar){value=String(value||"").toUpperCase();return value==="ALL"||value===calendar||value.split("_").includes(calendar);}

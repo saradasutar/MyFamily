@@ -181,6 +181,25 @@ async function main(){
   assert.equal(await page.locator('[data-target-id="T1"] [data-action="edit-target"]').count(),1);
   assert.deepEqual(errors,[]);
   await context.close();
+  run=await setup({width:390,height:844},permissions,'work','ADMIN',false,true);({page,context,errors}=run);
+  await page.evaluate(()=>goTo("targets"));
+  const work=page.locator('[data-target-id="T2"]');
+  await work.locator('[data-action="record-work"]').click();
+  assert.equal(await page.locator('.phase-spent').inputValue(),"250000");
+  await page.locator('#targetAmount').fill("400000");
+  await page.locator('.target-phase-name').fill("House works");
+  await page.locator('.target-phase-description').fill("Roof done");
+  await page.locator('.target-phase-progress').fill("45");
+  await page.locator('#targetSaveButton').click();
+  await work.getByText("Roof done").waitFor({timeout:8000});
+  assert((await work.innerText()).includes("45% work"));
+  assert((await work.innerText()).includes("62.5% of budget"));
+  assert.equal(run.data.targets[1].currentAmount,250000);
+  assert(!run.requests.includes("addContribution"));
+  await work.locator('[data-action="record-work"]').click();
+  assert.equal(await page.locator('.phase-spent').inputValue(),"250000");
+  assert.deepEqual(errors,[]);
+  await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");
  }finally{await browser.close();}
 }

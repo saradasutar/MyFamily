@@ -1,15 +1,15 @@
 "use strict";
 
-const CACHE_NAME = "myfamily-shell-v1092-detailed-target-planner";
+const CACHE_NAME = "myfamily-shell-v1093-work-log";
 const SHELL_ASSETS = [
   "./", "./index.html", "./quick-expense.html",
-  "./styles.css?v=1.0.92", "./config.js?v=1.0.92", "./app.js?v=1.0.92",
-  "./quick-expense.css?v=1.0.92", "./quick-expense.js?v=1.0.92",
-  "./family-unity-v1058-32.png?v=1.0.92",
-  "./family-unity-v1058-180.png?v=1.0.92",
-  "./family-unity-v1058-192.png?v=1.0.92",
+  "./styles.css?v=1.0.93", "./config.js?v=1.0.93", "./app.js?v=1.0.93",
+  "./quick-expense.css?v=1.0.93", "./quick-expense.js?v=1.0.93",
+  "./family-unity-v1058-32.png?v=1.0.93",
+  "./family-unity-v1058-180.png?v=1.0.93",
+  "./family-unity-v1058-192.png?v=1.0.93",
   "./family-unity-v1058-512.png",
-  "./family-unity-v1058.webmanifest?v=1.0.92"
+  "./family-unity-v1058.webmanifest?v=1.0.93"
 ];
 const scope = new URL(self.registration.scope);
 const assets = new Set(SHELL_ASSETS.map(function (path) { return new URL(path, scope).href; }));

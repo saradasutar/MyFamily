@@ -44,7 +44,7 @@ async function main(){
    if(withProjects){data.majorPlans=[{id:"P1",name:"House construction",status:"ACTIVE",proposedAmount:10000},{id:"P2",name:"Renovation",status:"ACTIVE",proposedAmount:3000},{id:"P3",name:"Archived project",status:"ARCHIVED",proposedAmount:1000}];data.majorPlanPhases=[{id:"PH1",majorPlanId:"P1",name:"Materials",active:true,sortOrder:1},{id:"PH2",majorPlanId:"P1",name:"Archived phase",active:false,sortOrder:2},{id:"PH3",majorPlanId:"P2",name:"Painting",active:true,sortOrder:1}];}
    data.user.role=role;
    data.targets=[{id:"T1",title:"Bhubaneswar home completion",category:"Home",targetAmount:700000,currentAmount:0,ownerId:"M1",dueDate:"2027-12-31",createdBy:"M1",updatedAt:"2026-12-20T08:00:00Z"},{id:"T2",title:"Village home completion",category:"Home",targetAmount:50000,currentAmount:250000,ownerId:"M2",dueDate:"2027-03-31",createdBy:"M2",updatedAt:"2026-12-20T08:00:00Z"}];
-   if(withTargetSync)data.targetPlanningVersion=3;
+   if(withTargetSync)data.targetPlanningVersion=4;
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
@@ -63,6 +63,7 @@ async function main(){
      else if(action==='version')result={version};
      else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}
      else if(action==='createTarget') {data.targets.push({...payload,planJson:JSON.stringify(payload.plan||{}),id:"NEW_TARGET",currentAmount:0,targetAmount:Number(payload.targetAmount),createdBy:data.user.id,updatedAt:"2026-12-21T08:00:00Z"});result={id:"NEW_TARGET"};}
+     else if(action==='createTargetProject'){const item=data.targets.find(t=>t.id===payload.id);if(!item||role!=="ADMIN")ok=false;else{const plan=JSON.parse(item.planJson||'{"status":"PLANNED","phases":[]}');const projectId="CREATED_PROJECT";data.majorPlans.push({id:projectId,name:item.title,status:"ACTIVE",proposedAmount:item.targetAmount,ownerId:item.ownerId});plan.version=3;plan.projectId=projectId;plan.phases.forEach((p,i)=>{const id="CREATED_PHASE"+i;p.projectPhaseId=id;data.majorPlanPhases.push({id,majorPlanId:projectId,name:p.title,active:true,proposedAmount:p.budget});});item.planJson=JSON.stringify(plan);result={id:projectId};}}
      else if(action==='addContribution') {const item=data.targets.find(t=>t.id===payload.targetId);if(!item)ok=false;else item.currentAmount+=Number(payload.amount);}
      else if(action==='createExpense') {expenseWrites.push(payload);const savedId=expenseWrites.length===1?'SAVED':'SAVED'+expenseWrites.length;data.expenses.push({...expense(savedId,payload.date,Number(payload.amount),payload.reason,payload.entryType==='PREPLANNED'?'PLANNED':'PAID'),...payload,id:savedId,amount:Number(payload.amount)});result={message:'Saved'};}
      else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
@@ -181,7 +182,7 @@ async function main(){
   assert.equal(await page.locator('[data-target-id="T1"] [data-action="edit-target"]').count(),1);
   assert.deepEqual(errors,[]);
   await context.close();
-  run=await setup({width:390,height:844},permissions,'work','ADMIN',false,true);({page,context,errors}=run);
+  run=await setup({width:390,height:844},permissions,'work','ADMIN',true,true);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
   const work=page.locator('[data-target-id="T2"]');
   await work.locator('[data-action="record-work"]').click();
@@ -204,6 +205,7 @@ async function main(){
   await page.locator('[data-open="targetDialog"]').first().click();
   await page.locator('#targetTitle').fill("New test project");
   await page.locator('#targetAmount').fill("10000");
+  await page.locator('#targetCategory').selectOption("Home");
   await page.locator('#targetJumpPhases').click();
   await page.locator('#targetAddPhase').click();
   await page.locator('.target-phase-name').fill("Painting");
@@ -220,6 +222,42 @@ async function main(){
   const newCard=page.locator('[data-target-id="NEW_TARGET"]');
   await newCard.locator('[data-action="edit-target-phase"]').first().click();
   assert.equal(await page.locator('.target-phase-name').first().inputValue(),"Painting");
+  await page.locator('#targetDialog [data-close]').first().click();
+  await newCard.locator('[data-action="create-target-project"]').click();
+  await newCard.locator('.goal-project-card').waitFor({timeout:8000});
+  assert.equal(JSON.parse(created.planJson).projectId,"CREATED_PROJECT");
+  await newCard.locator('[data-action="goal-project-paid"][data-phase="CREATED_PHASE0"]').click();
+  assert.equal(await page.locator('#expenseMajorPlan').inputValue(),"CREATED_PROJECT");
+  assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),"CREATED_PHASE0");
+  assert.equal(await page.locator('#expenseForm').getAttribute("data-quick-expense-destination"),"project");
+  await page.locator('#expenseAmount').fill("2500");
+  await page.locator('#expenseSendTo').fill("Demo supplier");
+  await page.locator('#expenseFromAccount').fill("Cash");
+  await page.locator('#expenseReason').fill("Paint supplies");
+  await page.locator('.expense-save-primary').click();
+  await page.locator('#expenseDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.querySelector('[data-target-id="NEW_TARGET"] .goal-project-card').innerText.includes("₹2,500.00"));
+  assert.equal(run.data.expenses.filter(e=>e.majorPlanId==="CREATED_PROJECT").length,1);
+  assert.equal(created.currentAmount,0);
+  assert((await newCard.locator('.phase-read-table').innerText()).includes("₹2,500.00 paid"));
+  await page.screenshot({path:path.join(out,"mobile-linked-project.png"),fullPage:true});
+  await checkWidth(page,"Mobile linked project");
+  await newCard.locator('[data-action="goal-project-ledger"]').click();
+  assert.equal(await page.locator('#expenseMajorPlanFilter').inputValue(),"CREATED_PROJECT");
+  assert.equal(await page.locator('#expenseMonth').inputValue(),"");
+  await page.evaluate(()=>goTo("targets"));
+  await page.locator('[data-target-id="T1"] [data-action="edit-target"]').click();
+  await page.locator('#targetProjectSelect').selectOption("P1");
+  await page.locator('#targetJumpPhases').click();
+  await page.locator('#targetAddPhase').click();
+  await page.locator('.target-phase-name').fill("Materials");
+  await page.locator('.target-project-phase').selectOption("PH1");
+  await page.locator('#targetSaveButton').click();
+  await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
+  const linked=JSON.parse(run.data.targets.find(t=>t.id==="T1").planJson);
+  assert.equal(linked.projectId,"P1");
+  assert.equal(linked.phases[0].projectPhaseId,"PH1");
+
   assert.deepEqual(errors,[]);
   await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");

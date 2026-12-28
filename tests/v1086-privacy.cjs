@@ -6,7 +6,7 @@ assert(a>=0&&b>a);
 const elements={globalSearch:{value:'private'},globalSearchResults:{innerHTML:''}};
 const data={familyPeople:[],stickyNotes:[]};
 for(const key of ['expenses','recurringExpenses','majorPlans','income','targets','importantDates','odiaFestivals','traditionGuides','photos','experiences','diary'])Object.defineProperty(data,key,{get(){throw new Error('Unauthorized access to '+key);}});
-const context={state:{data},$:id=>elements[id],normalize:x=>String(x||'').toLowerCase().trim(),h:x=>String(x),hasModuleAccess:()=>false,canUseStickyNotes:()=>false,all:()=>[]};
+const context={state:{data},$:id=>elements[id],normalize:x=>String(x||'').toLowerCase().trim(),h:x=>String(x),hasModuleAccess:()=>false,canUseNotifications:()=>false,all:()=>[]};
 vm.createContext(context);vm.runInContext(app.slice(a,b),context);context.renderGlobalSearch();
 assert(!elements.globalSearchResults.innerHTML.includes('search-result'));
 console.log('PASS: global search never reads inaccessible modules');

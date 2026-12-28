@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const start=app.indexOf('const NOTICE_TITLE_PREFIX'),end=app.indexOf('function renderNotifications()',start);
+const context=vm.createContext({expenseAnalysisDate:x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'')?x:'',h:x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),formatEnglishDate:x=>x});
+vm.runInContext(app.slice(start,end),context);
+const today='2026-12-28';
+const row=(id,title,color,noteType='REMINDER',status='ACTIVE',dueDate='')=>({id,title:'[MFNOTICE1] '+title,body:'First\n<script>Second</script>',color,noteType,status,dueDate,createdAt:'2026-12-26'});
+const data={stickyNotes:[row('A','Urgent','pink'),row('B','Today only','green','REMINDER','ACTIVE',today),row('C','Old','blue','REMINDER','ACTIVE','2026-12-27'),row('D','Hidden','yellow','REMINDER','COMPLETED'),row('E','Target','purple','TARGET'),row('F','Bad colour','"><img>'),{id:'LEGACY',title:'Legacy private note',body:'Not a notice',noteType:'REMINDER',status:'ACTIVE'}]};
+const dates=context.notificationRecords(data,{dates:true,targets:false},today),active=dates.filter(x=>x.visible);
+assert.equal(active.length,3);assert.equal(dates.find(x=>x.id==='B').visible,true);assert.equal(dates.find(x=>x.id==='C').expired,true);assert.equal(dates.find(x=>x.id==='D').completed,true);assert(!dates.some(x=>x.id==='E'||x.id==='LEGACY'));assert.equal(dates.find(x=>x.id==='F').color,'blue');
+const targets=context.notificationRecords(data,{dates:false,targets:true},today);assert.equal(targets.length,1);assert.equal(targets[0].id,'E');
+const denied=new Proxy(data,{get(){throw new Error('Unauthorised read');}});assert.equal(context.notificationRecords(denied,{dates:false,targets:false},today).length,0);
+const markup=context.notificationMarkup(active[0],false);assert(markup.includes('First\n&lt;script&gt;Second&lt;/script&gt;'));assert(!markup.includes('<script>'));assert(!markup.includes('data-action'));assert(context.notificationMarkup(active[0],true).includes('hide-notification'));assert(context.notificationMarkup(dates.find(x=>x.id==='D'),true).includes('restore-notification'));
+for(const id of ['stickyLauncher','stickyBoard','stickyNoteDialog','stickyPinnedLayer'])assert(!html.includes('id="'+id+'"'));
+for(const id of ['familyNoticeboard','noticeList','noticeDialog','noticeForm','noticeHistoryList','noticeAdd'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+assert(!app.includes('function startStickyDrag'));assert(!app.includes('function queueStickyLayoutSave'));assert(!app.includes('updateStickyLayout'));
+console.log('PASS coloured notices, multiline escaping, expiry, hidden history, legacy data isolation, scope and old UI removal.');

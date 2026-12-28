@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.87";
+const FRONTEND_VERSION = "1.0.88";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -29,17 +29,11 @@ const state = {
   otpIdentifier: "",
   otpChannel: "EMAIL",
   passwordResetIdentifier: "",
-  stickyView: "active",
-  stickyDrag: null,
-  stickyHighestZ: 100,
-  stickyLayoutTimers: new Map(),
-  stickyLauncherTimer: null,
   backendVersion: "Checking…",
   expenseResize: null,
   idleTimer: null,
   lastActivityResetAt: 0,
   lastKeepAliveAt: 0,
-  stickyResize: null,
   inlineExpenseId: "",
   expenseMobileMode: "compact",
   inlineRecurringId: "",
@@ -136,7 +130,6 @@ function memberAvatarMarkup(id, extraClass) {
 function memberIdentityMarkup(id, compact) { return '<span class="member-identity'+(compact?' compact':'')+'">'+memberAvatarMarkup(id,compact?'small':'')+'<span>'+h(memberName(id))+'</span></span>'; }
 function isAdmin() { return !!(state.data && state.data.user && state.data.user.role === "ADMIN"); }
 function hasModuleAccess(module) { return isAdmin() || !!(state.data && state.data.user && (state.data.user.permissions || []).indexOf(module) >= 0); }
-function canWriteStickyNotes() { return isAdmin() || !!(state.data && state.data.user && (state.data.user.permissions || []).indexOf("STICKY_WRITE") >= 0); }
 function mayDelete(item) { return isAdmin() || (item && item.createdBy === state.data.user.id); }
 function memoryPhotoLimit() { return Math.max(1, Math.min(24, Number(state.data && state.data.settings && state.data.settings.memoryPhotoLimit) || 12)); }
 function memoryPrintPages() { return Number(state.data && state.data.settings && state.data.settings.memoryPrintPages) === 2 ? 2 : 1; }
@@ -516,7 +509,7 @@ function init() {
   bindForms();
   bindFilters();
   bindActions();
-  bindStickyBoard();
+  bindNotifications();
   bindExpenseColumnResize();
   bindSessionSafety();
   localStorage.removeItem(SESSION_TOKEN_KEY);
@@ -592,12 +585,7 @@ function showApp() {
 function showLogin() {
   stopIdleTimer();
   stopDashboardClock();
-  clearTimeout(state.stickyLauncherTimer);
-  document.body.classList.remove("sticky-drawer-open");
-  $("stickyBoard").classList.add("hidden");
-  $("stickyBoardShade").classList.add("hidden");
-  $("stickyLauncher").classList.add("hidden");
-  $("stickyPinnedLayer").classList.add("hidden");
+  renderNotifications();
   $("appShell").classList.add("hidden");
   $("appShell").setAttribute("inert", "");
   $("loginScreen").classList.remove("hidden");
@@ -641,7 +629,8 @@ function clearLocalSession() {
   stopIdleTimer();
   state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
   renderFamilyFinancialReport();
-  refreshPromise = null; state.stickyView = "active"; state.lastKeepAliveAt = 0;
+  renderNotifications();
+  refreshPromise = null; state.lastKeepAliveAt = 0;
   state.lastActivityResetAt = 0;
   sessionStorage.removeItem(SESSION_TOKEN_KEY);
   localStorage.removeItem(SESSION_TOKEN_KEY);
@@ -831,14 +820,14 @@ function bindPremiumUpgrade() {
       const action = button.dataset.quickAdd;
       const requirements = { expense:"EXPENSES", reminder:"DATES", diary:"DIARY", photo:"PHOTOS", target:"TARGETS" };
       if (requirements[action] && !hasModuleAccess(requirements[action])) return toast("Your administrator has not enabled this section for your account.", "error");
-      if (action === "sticky" && !canWriteStickyNotes()) return toast("Your administrator has not enabled sticky-note writing for your account.", "error");
+      if (action === "notice" && !canManageNotifications()) return toast("Your administrator has not enabled notification management for your account.", "error");
       if ($("quickAddDialog").open) $("quickAddDialog").close();
       if (action === "expense") { prepareNewDialog("expenseDialog"); setExpenseFormMode("quick"); openDialog("expenseDialog"); setTimeout(function(){ $("expenseAmount").focus(); },80); }
       if (action === "reminder") { prepareNewDialog("dateDialog"); openDialog("dateDialog"); }
       if (action === "diary") { prepareNewDialog("diaryDialog"); openDialog("diaryDialog"); }
       if (action === "photo") { prepareNewDialog("photoDialog"); openDialog("photoDialog"); }
       if (action === "target") { prepareNewDialog("targetDialog"); openDialog("targetDialog"); }
-      if (action === "sticky") openStickyBoard("active");
+      if (action === "notice") openNotificationDialog("");
     });
   });
   all("[data-admin-jump]").forEach(function (button) {
@@ -1359,8 +1348,7 @@ function bindForms() {
   $("quickExpenseDefaultCategory").addEventListener("change", syncQuickExpenseLinkSubcategories);
   $("quickExpenseUntilDisabled").addEventListener("change", syncQuickExpenseLinkValidity);
   $("expenseSettlementForm").addEventListener("submit", saveExpenseSettlement);
-  $("stickyNoteForm").addEventListener("submit", saveStickyNote);
-  $("stickyQuickForm").addEventListener("submit", saveQuickStickyNote);
+  $("noticeForm").addEventListener("submit", saveNotification);
   $("createBackupNow").addEventListener("click", createBackupNow);
   $("organizeDriveNow").addEventListener("click", organizeDriveNow);
   $("refreshOdiaCalendarNow").addEventListener("click", refreshOdiaCalendarNow);
@@ -1538,15 +1526,9 @@ function bindActions() {
     if (action === "toggle-expense-section") toggleExpenseSection(button);
     if (action === "open-expense-settlement") openExpenseSettlementDialog(button.dataset.from,button.dataset.to,button.dataset.amount);
     if (action === "delete-expense-settlement") confirmDelete("deleteSettlement", id, "Remove this settlement record? The shared-expense balance will be recalculated.");
-    if (action === "edit-sticky") editStickyNote(id);
-    if (action === "delete-sticky") confirmDelete("deleteStickyNote", id, "Delete this sticky note permanently?");
-    if (action === "complete-sticky") completeStickyNote(id);
-    if (action === "restore-sticky") mutate("restoreStickyNote", { id: id }, "Sticky note restored.");
-    if (action === "collapse-sticky") changeStickyLayout(id, "collapse");
-    if (action === "pin-sticky") changeStickyLayout(id, "pin");
-    if (action === "grow-sticky") changeStickyLayout(id, "grow");
-    if (action === "shrink-sticky") changeStickyLayout(id, "shrink");
-    if (action === "auto-fit-sticky") autoFitStickyNote(id);
+    if (action === "edit-notification") openNotificationDialog(id);
+    if (action === "hide-notification") setNotificationHidden(id,true);
+    if (action === "restore-notification") setNotificationHidden(id,false);
     if (["edit-category","finish-edit-category","delete-category","move-category-up","move-category-down","toggle-category-active","add-subcategory","edit-subcategory","finish-edit-subcategory","delete-subcategory","move-subcategory-up","move-subcategory-down","toggle-subcategory-active"].indexOf(action) >= 0) handleCategoryManagerAction(action, button);
   });
   document.addEventListener("input", function (event) {
@@ -1585,74 +1567,80 @@ function bindActions() {
   });
 }
 
-function bindStickyBoard() {
-  $("stickyLauncher").addEventListener("click", function () { openStickyBoard("active"); });
-  $("stickyLauncher").addEventListener("pointerenter", expandStickyLauncher);
-  $("stickyLauncher").addEventListener("pointerleave", function () { scheduleStickyLauncherCollapse(900); });
-  $("stickyLauncher").addEventListener("focus", expandStickyLauncher);
-  $("stickyLauncher").addEventListener("blur", function () { scheduleStickyLauncherCollapse(500); });
-  $("stickyMinimize").addEventListener("click", minimizeStickyBoard);
-  $("stickyClose").addEventListener("click", closeStickyBoard);
-  $("stickyBoardShade").addEventListener("click", closeStickyBoard);
-  all("[data-sticky-close]").forEach(function (button) { button.addEventListener("click", closeStickyBoard); });
-  $("stickyTabActive").addEventListener("click", function () { state.stickyView = "active"; renderStickyNotes(); });
-  $("stickyTabCompleted").addEventListener("click", function () { state.stickyView = "completed"; renderStickyNotes(); });
-  $("stickyCanvas").addEventListener("pointerdown", startStickyResize);
-  $("stickyPinnedCanvas").addEventListener("pointerdown", startStickyResize);
-  $("stickyCanvas").addEventListener("pointerdown", startStickyDrag);
-  $("stickyPinnedCanvas").addEventListener("pointerdown", startStickyDrag);
-  window.addEventListener("pointermove", moveStickyDrag);
-  window.addEventListener("pointermove", moveStickyResize);
-  window.addEventListener("pointerup", endStickyDrag);
-  window.addEventListener("pointerup", endStickyResize);
-  window.addEventListener("pointercancel", endStickyDrag);
-  window.addEventListener("pointercancel", endStickyResize);
-  window.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && !$("stickyBoard").classList.contains("hidden") && !document.querySelector("dialog[open]")) closeStickyBoard();
-  });
+const NOTICE_TITLE_PREFIX="[MFNOTICE1] ";
+const NOTICE_COLOURS=["pink","blue","green","yellow","purple","orange"];
+function canUseNotifications() { return !!state.data&&(hasModuleAccess("DATES")||hasModuleAccess("TARGETS")); }
+function canManageNotifications() { return canUseNotifications()&&(isAdmin()||hasModuleAccess("STICKY_WRITE")); }
+function notificationRecords(data,access,today) {
+  if(!data||!(access.dates||access.targets))return [];
+  return (data.stickyNotes||[]).filter(note=>note&&typeof note.title==="string"&&note.title.startsWith(NOTICE_TITLE_PREFIX)&&((note.noteType==="REMINDER"&&access.dates)||(note.noteType==="TARGET"&&access.targets))).map(note=>{
+    const until=expenseAnalysisDate(note.dueDate),completed=String(note.status||"").toUpperCase()==="COMPLETED",expired=!!until&&until<today;
+    const title=note.title.slice(NOTICE_TITLE_PREFIX.length).trim();
+    return {id:String(note.id||""),title,body:note.body===title?"":String(note.body||""),color:NOTICE_COLOURS.includes(note.color)?note.color:"blue",scope:note.noteType,until,completed,expired,visible:!completed&&!expired,createdAt:String(note.createdAt||""),updatedAt:String(note.updatedAt||"")};
+  }).filter(note=>note.id&&note.title).sort((a,b)=>(b.updatedAt||b.createdAt).localeCompare(a.updatedAt||a.createdAt)||b.id.localeCompare(a.id));
 }
-
-function openStickyBoard(view) {
-  if (!canUseStickyNotes()) return;
-  clearTimeout(state.stickyLauncherTimer);
-  if (view) state.stickyView = view;
-  document.body.classList.add("sticky-drawer-open");
-  $("stickyBoard").classList.remove("hidden");
-  $("stickyBoardShade").classList.remove("hidden");
-  $("stickyPinnedLayer").classList.add("hidden");
-  $("stickyLauncher").classList.add("hidden");
-  $("stickyLauncher").setAttribute("aria-expanded", "true");
-  renderStickyNotes();
+function getNotificationRecords() {
+  if(!canUseNotifications())return [];
+  return notificationRecords(state.data,{dates:hasModuleAccess("DATES"),targets:hasModuleAccess("TARGETS")},todayIso());
 }
-
-function closeStickyBoard() {
-  document.body.classList.remove("sticky-drawer-open");
-  $("stickyBoard").classList.add("hidden");
-  $("stickyBoardShade").classList.add("hidden");
-  $("stickyLauncher").classList.toggle("hidden", !canUseStickyNotes());
-  $("stickyLauncher").setAttribute("aria-expanded", "false");
-  renderStickyPinnedLayer();
-  scheduleStickyLauncherCollapse(4200);
+function notificationMarkup(note,manage=false) {
+  const status=note.completed?"Hidden":note.expired?"Expired":"";
+  return '<article class="notice-line notice-'+h(note.color)+'" data-notice-id="'+h(note.id)+'"><div class="notice-copy"><div class="notice-title-row"><strong>'+h(note.title)+'</strong>'+(status?'<span class="notice-meta">'+status+'</span>':"")+'</div>'+(note.body?'<p>'+h(note.body)+'</p>':"")+(note.until?'<small class="notice-meta">Through '+h(formatEnglishDate(note.until))+'</small>':"")+'</div>'+(manage?'<div class="notice-actions">'+(note.completed?'<button type="button" data-action="restore-notification" data-id="'+h(note.id)+'">Restore</button>':'<button type="button" data-action="edit-notification" data-id="'+h(note.id)+'" aria-label="Edit '+h(note.title)+'">Edit</button><button type="button" data-action="hide-notification" data-id="'+h(note.id)+'" aria-label="Hide '+h(note.title)+'">Hide</button>')+'</div>':"")+'</article>';
 }
-
-function expandStickyLauncher() {
-  clearTimeout(state.stickyLauncherTimer);
-  $("stickyLauncher").classList.remove("compact");
+function renderNotifications() {
+  const panel=$("familyNoticeboard"),list=$("noticeList"),history=$("noticeHistory"),historyList=$("noticeHistoryList"),manage=canManageNotifications(),records=getNotificationRecords(),active=records.filter(x=>x.visible),hidden=manage?records.filter(x=>!x.visible):[];
+  panel.classList.toggle("hidden",!active.length&&!manage);
+  $("noticeAdd").classList.toggle("hidden",!manage);
+  all('[data-quick-add="notice"]').forEach(el=>el.classList.toggle("hidden",!manage));
+  list.innerHTML=active.length?active.map(note=>notificationMarkup(note,manage)).join(""):(manage?'<p class="notice-empty">No active notifications.</p>':"");
+  history.classList.toggle("hidden",!hidden.length);
+  if(!manage||!hidden.length)history.open=false;
+  $("noticeHistoryCount").textContent=hidden.length?"("+hidden.length+")":"";
+  historyList.innerHTML=hidden.map(note=>notificationMarkup(note,true)).join("");
+  if(!manage&&$("noticeDialog").open)$("noticeDialog").close();
 }
-
-function scheduleStickyLauncherCollapse(delay) {
-  clearTimeout(state.stickyLauncherTimer);
-  const launcher = $("stickyLauncher");
-  launcher.classList.remove("compact");
+function bindNotifications() {
+  $("noticeAdd").addEventListener("click",()=>openNotificationDialog(""));
+  $("noticeAdminOpen").addEventListener("click",()=>{if(!canManageNotifications())return;goTo("home");$("familyNoticeboard").scrollIntoView({block:"start",behavior:prefersReducedMotion()?"auto":"smooth"});});
+  $("noticeForm").addEventListener("input",renderNoticePreview);
 }
-
-function minimizeStickyBoard() {
-  closeStickyBoard();
-  const pinnedCount = (state.data.stickyNotes || []).filter(function (note) { return note.status !== "COMPLETED" && note.pinned; }).length;
-  toast(pinnedCount ? plural(pinnedCount, "pinned note") + " kept open above the dashboard." : "Sticky-note organiser minimized.", "success");
+function renderNoticePreview() {
+  const selected=document.querySelector('input[name="noticeColor"]:checked'),colour=selected&&NOTICE_COLOURS.includes(selected.value)?selected.value:"blue",title=$("noticeTitle").value.trim(),body=$("noticeBody").value.trim();
+  const preview=$("noticePreview");preview.className="notice-line notice-"+colour;
+  preview.innerHTML='<div class="notice-copy"><strong>'+h(title||"Notification heading")+'</strong>'+(body?'<p>'+h(body)+'</p>':"")+'</div>';
 }
-
-function canUseStickyNotes() { return hasModuleAccess("TARGETS") || hasModuleAccess("DATES"); }
+function openNotificationDialog(id) {
+  if(!canManageNotifications())return toast("Your administrator has not enabled notification management for your account.","error");
+  const record=id?getNotificationRecords().find(note=>note.id===id&&!note.completed):null;
+  if(id&&!record)return;
+  $("noticeForm").reset();$("noticeId").value=id||"";
+  const scope=$("noticeScope");
+  all("option",scope).forEach(option=>{const allowed=option.value==="REMINDER"?hasModuleAccess("DATES"):hasModuleAccess("TARGETS");option.disabled=!allowed;option.hidden=!allowed;});
+  scope.value=record?record.scope:hasModuleAccess("DATES")?"REMINDER":"TARGET";
+  $("noticeTitle").value=record?record.title:"";$("noticeBody").value=record?record.body:"";$("noticeUntil").value=record?record.until:"";
+  const colour=record?record.color:"pink";document.querySelector('input[name="noticeColor"][value="'+colour+'"]').checked=true;
+  $("noticeDialogTitle").textContent=record?"Edit notification":"Add notification";
+  renderNoticePreview();openDialog("noticeDialog");
+}
+async function saveNotification(event) {
+  event.preventDefault();
+  if(!canManageNotifications())return toast("You cannot manage notifications.","error");
+  const id=$("noticeId").value,record=id?getNotificationRecords().find(note=>note.id===id&&!note.completed):null;
+  if(id&&!record)return toast("That notification is no longer available.","error");
+  const title=$("noticeTitle").value.trim(),body=$("noticeBody").value.trim(),scope=$("noticeScope").value,until=$("noticeUntil").value,selected=document.querySelector('input[name="noticeColor"]:checked');
+  if(!title||title.length>88||body.length>2000)return toast("Enter a heading of up to 88 characters and a message of up to 2000 characters.","error");
+  if(!((scope==="REMINDER"&&hasModuleAccess("DATES"))||(scope==="TARGET"&&hasModuleAccess("TARGETS"))))return toast("Select a permitted audience.","error");
+  if(until&&(!expenseAnalysisDate(until)||until<todayIso()))return toast("Choose today or a future expiry date, or clear the date.","error");
+  const payload={id,noteType:scope,title:NOTICE_TITLE_PREFIX+title,body:body||title,dueDate:until,color:selected&&NOTICE_COLOURS.includes(selected.value)?selected.value:"blue"};
+  if(!id)Object.assign(payload,{positionX:24,positionY:24,width:280,height:220,collapsed:false,pinned:false});
+  await mutate(id?"updateStickyNote":"createStickyNote",payload,id?"Notification updated.":"Notification published.","noticeDialog");
+}
+async function setNotificationHidden(id,hide) {
+  if(!canManageNotifications())return;
+  const record=getNotificationRecords().find(note=>note.id===id);if(!record||(hide&&record.completed)||(!hide&&!record.completed))return;
+  if(!hide&&record.expired){const result=await mutate("restoreStickyNote",{id},"Notification restored to expired history. Edit its expiry date to publish it again.");if(result)renderNotifications();return;}
+  await mutate(hide?"completeStickyNote":"restoreStickyNote",{id},hide?"Notification hidden.":"Notification restored.");
+}
 
 async function login(event) {
   event.preventDefault();
@@ -2033,75 +2021,6 @@ async function saveImportantDate(event) {
   finally{hideLoading();}
 }
 
-async function saveStickyNote(event) {
-  event.preventDefault();
-  if (!canWriteStickyNotes()) return toast("Your administrator has not allowed sticky-note writing for your account.", "error");
-  const id = $("stickyNoteId").value;
-  const selectedColour = document.querySelector("input[name='stickyColor']:checked");
-  const active = state.data.stickyNotes.filter(function (note) { return note.status !== "COMPLETED"; });
-  const slot = active.length;
-  const payload = {
-    id: id,
-    noteType: $("stickyNoteType").value,
-    title: $("stickyNoteTitle").value.trim(),
-    body: $("stickyNoteBody").value.trim(),
-    dueDate: $("stickyNoteDueDate").value,
-    color: selectedColour ? selectedColour.value : "yellow"
-  };
-  if (!id) {
-    payload.positionX = 24 + (slot % 3) * 300;
-    payload.positionY = 24 + Math.floor(slot / 3) * 238;
-    payload.width = 280;
-    payload.height = 220;
-    payload.collapsed = false;
-    payload.pinned = false;
-  }
-  const result = await mutate(id ? "updateStickyNote" : "createStickyNote", payload, id ? "Sticky note updated." : "Sticky note added.", "stickyNoteDialog");
-  if (result) openStickyBoard("active");
-}
-
-async function saveQuickStickyNote(event) {
-  event.preventDefault();
-  if (!canWriteStickyNotes()) return toast("Your administrator has not allowed sticky-note writing for your account.", "error");
-  const title = $("quickStickyTitle").value.trim();
-  const selectedColour = document.querySelector("input[name='quickStickyColor']:checked");
-  const active = state.data.stickyNotes.filter(function (note) { return note.status !== "COMPLETED"; });
-  const slot = active.length;
-  const result = await mutate("createStickyNote", {
-    noteType: $("quickStickyType").value,
-    title: title,
-    body: $("quickStickyBody").value.trim() || title,
-    dueDate: $("quickStickyDueDate").value,
-    color: selectedColour ? selectedColour.value : "yellow",
-    positionX: 18 + (slot % 3) * 300,
-    positionY: 18 + Math.floor(slot / 3) * 238,
-    width: 280,
-    height: 220,
-    collapsed: false,
-    pinned: false
-  }, "Sticky note added.");
-  if (result) {
-    $("quickStickyTitle").value = ""; $("quickStickyBody").value = ""; $("quickStickyDueDate").value = "";
-    const yellow = document.querySelector("input[name='quickStickyColor'][value='yellow']"); if (yellow) yellow.checked = true;
-    state.stickyView = "active"; renderStickyNotes();
-    const addPanel = $("stickyQuickForm").closest("details"); if (addPanel) addPanel.open = false;
-  }
-}
-
-function configureStickyTypeChoices() {
-  [$("stickyNoteType"), $("quickStickyType")].forEach(function (select) {
-    all("option", select).forEach(function (option) {
-      const allowed = option.value === "TARGET" ? hasModuleAccess("TARGETS") : hasModuleAccess("DATES");
-      option.disabled = !allowed; option.hidden = !allowed;
-    });
-    if (select.selectedOptions[0] && select.selectedOptions[0].disabled) select.value = hasModuleAccess("DATES") ? "REMINDER" : "TARGET";
-  });
-}
-
-function setStickyColour(colour) {
-  const input = document.querySelector("input[name='stickyColor'][value='" + String(colour || "yellow").replace(/[^a-z]/g, "") + "']");
-  if (input) input.checked = true;
-}
 async function savePhoto(event) {
   event.preventDefault();
   if (!state.pendingPhoto) return toast("Choose a photo first.", "error");
@@ -2434,46 +2353,6 @@ async function deleteOdiaReminderMapping(id) {
   const result=await mutate("deleteOdiaReminderMapping",{id:id},"Odia Panjika mapping deleted.",null,"Deleting mapping…");
   if(result){const item=state.data.importantDates.find(function(entry){return entry.id===state.odiaMappingDateId;});if(item)renderOdiaMappingList(item);}
 }
-function editStickyNote(id) {
-  if (!canWriteStickyNotes()) return toast("Your administrator has not allowed sticky-note writing for your account.", "error");
-  const item = state.data.stickyNotes.find(function (note) { return note.id === id; }); if (!item) return;
-  $("stickyNoteForm").reset(); $("stickyNoteId").value = item.id; $("stickyNoteType").value = item.noteType; configureStickyTypeChoices();
-  $("stickyNoteTitle").value = item.title; $("stickyNoteBody").value = item.body; $("stickyNoteDueDate").value = item.dueDate || ""; setStickyColour(item.color);
-  $("stickyNoteDialogTitle").textContent = "Edit " + (item.noteType === "REMINDER" ? "reminder" : "target") + " note"; openDialog("stickyNoteDialog");
-}
-async function completeStickyNote(id) {
-  if (!canWriteStickyNotes()) return toast("Your administrator has not allowed sticky-note writing for your account.", "error");
-  if (!window.confirm("Mark this sticky note complete? It will move to the separate Sticky Note Diary sheet.")) return;
-  await mutate("completeStickyNote", { id: id }, "Completed and moved to the Sticky Note Diary sheet.");
-}
-function changeStickyLayout(id, change) {
-  const note = state.data.stickyNotes.find(function (item) { return item.id === id; }); if (!note) return;
-  if (change === "collapse" && note.pinned) return toast("This note is pinned open. Unpin it before collapsing.", "error");
-  if (change === "collapse") note.collapsed = !note.collapsed;
-  if (change === "pin") { note.pinned = !note.pinned; note.collapsed = false; }
-  if (change === "grow") { note.width = Math.min(520, Number(note.width || 280) + 40); note.height = Math.min(500, Number(note.height || 220) + 35); }
-  if (change === "shrink") { note.width = Math.max(220, Number(note.width || 280) - 40); note.height = Math.max(160, Number(note.height || 220) - 35); }
-  renderStickyNotes();
-  queueStickyLayoutSave(note);
-  if (change === "pin") { toast(note.pinned ? "Pinned open above the dashboard. Close the panel, then drag Move note to reposition it." : "Unpinned and returned to the right-side sticky panel.", "success"); }
-}
-
-function autoFitStickyNote(id) {
-  const note = state.data.stickyNotes.find(function (item) { return item.id === id; }); if (!note) return;
-  const lines = String(note.body || "").split(/\n/); const longest = Math.max(String(note.title || "").length, 20, lines.reduce(function(max,line){return Math.max(max,line.length);},0));
-  note.width = Math.max(250, Math.min(520, 150 + longest * 6));
-  note.height = Math.max(180, Math.min(500, 150 + lines.length * 18 + Math.ceil(String(note.body||"").length / Math.max(24, Math.floor((note.width-45)/7))) * 15));
-  note.collapsed = false; renderStickyNotes(); queueStickyLayoutSave(note); toast("Sticky note auto-fitted to its content.", "success");
-}
-function queueStickyLayoutSave(note) {
-  const oldTimer = state.stickyLayoutTimers.get(note.id); if (oldTimer) clearTimeout(oldTimer);
-  state.stickyLayoutTimers.set(note.id, setTimeout(async function () {
-    state.stickyLayoutTimers.delete(note.id);
-    try {
-      await api("updateStickyLayout", { id: note.id, positionX: note.positionX, positionY: note.positionY, width: note.width, height: note.height, collapsed: !!note.collapsed, pinned: !!note.pinned });
-    } catch (error) { if (!handleSessionError(error)) toast(friendlyApiError(error), "error"); }
-  }, 220));
-}
 function editExperience(id) {
   const item = state.data.experiences.find(function (x) { return x.id === id; }); if (!item) return;
   prepareNewDialog("experienceDialog"); $("experienceId").value = item.id; $("experienceTitle").value = item.title; $("experienceDate").value = item.experienceDate; $("experiencePlace").value = item.place || ""; $("experienceStory").value = item.story; $("experienceTags").value = item.tags || ""; $("experienceDialogTitle").textContent = "Edit experience"; openDialog("experienceDialog");
@@ -2566,7 +2445,7 @@ function renderAll() {
   applyAccessUI();
   populateFilters();
   renderView(state.view);
-  renderStickyNotes();
+  renderNotifications();
 }
 function renderView(view) {
   if (!state.data) return;
@@ -2588,11 +2467,7 @@ function applyAccessUI() {
   all("[data-module]").forEach(function (el) { el.classList.toggle("hidden", !hasModuleAccess(el.dataset.module)); });
   renderFamilyFinancialReport();
   if (viewModules[state.view] && !hasModuleAccess(viewModules[state.view])) goTo("home");
-  configureStickyTypeChoices();
-  $("stickyAddPanel").classList.toggle("hidden", !canWriteStickyNotes());
-  $("stickyReadOnlyNotice").classList.toggle("hidden", canWriteStickyNotes());
-  if (!canUseStickyNotes()) { $("stickyBoard").classList.add("hidden"); $("stickyBoardShade").classList.add("hidden"); $("stickyLauncher").classList.add("hidden"); $("stickyPinnedLayer").classList.add("hidden"); }
-  else if ($("stickyBoard").classList.contains("hidden")) { $("stickyLauncher").classList.remove("hidden"); scheduleStickyLauncherCollapse(4200); }
+  renderNotifications();
 }
 function populateFilters() {
   fillMemberFilter($("incomeMemberFilter")); fillMemberFilter($("diaryWriterFilter"));
@@ -4582,7 +4457,7 @@ function renderAdmin() {
   const backup=state.data.backupStatus||{}; $("automaticBackupStatus").textContent=backup.automatic?"● Monthly backup enabled":"● Monthly backup needs setup"; $("automaticBackupStatus").classList.toggle("success",!!backup.automatic); $("lastBackupText").textContent=backup.lastBackupAt?("Last backup: "+new Date(backup.lastBackupAt).toLocaleString("en-IN")+(backup.lastBackupName?" · "+backup.lastBackupName:"")):"No backup created yet."; $("backupFolderLink").classList.toggle("hidden",!backup.folderUrl); if(backup.folderUrl)$("backupFolderLink").href=backup.folderUrl;
   const storage=state.data.driveStorage||{},storageWarnings=Array.isArray(storage.warnings)?storage.warnings:[]; $("driveStorageStatus").textContent=storage.configured?("● Main folder ready · "+Number(storage.photoFolderCount||6)+" photo folders"):"● Run setup or organize now"; $("driveStorageStatus").classList.toggle("success",!!storage.configured&&!storageWarnings.length); $("driveStorageWarning").classList.toggle("hidden",!storageWarnings.length); $("driveStorageWarning").textContent=storageWarnings.length?("Manual check: "+storageWarnings.join(" ")):""; const mainFolderLink=$("driveMainFolderLink"),photoRootLink=$("drivePhotoRootLink"); mainFolderLink.classList.toggle("hidden",!storage.mainFolderUrl); photoRootLink.classList.toggle("hidden",!storage.photoRootFolderUrl); if(storage.mainFolderUrl)mainFolderLink.href=storage.mainFolderUrl;if(storage.photoRootFolderUrl)photoRootLink.href=storage.photoRootFolderUrl;
   const photoFolder=$("memberPhotoFolderLink"),folderUrl=state.data.memberPhotoFolderUrl||""; photoFolder.classList.toggle("hidden",!folderUrl); if(folderUrl)photoFolder.href=folderUrl;
-  const labels={EXPENSES:"Exp",INCOME:"Income",TARGETS:"Targets",DATES:"Reminders",CALENDAR:"Calendar",PHOTOS:"Photos",EXPERIENCES:"Experiences",DIARY:"Diary",STICKY_WRITE:"Write sticky notes"}; const items=state.data.adminMembers||[]; $("memberCount").textContent=plural(items.length,"person","people"); $("memberList").innerHTML=items.map(function(x){const access=x.role==="ADMIN"?"All sections · Write sticky notes":(x.permissions||[]).map(function(key){return labels[key]||key;}).join(", ")||"No sections",methods=[x.passwordLoginEnabled!==false?"Password":"",x.otpLoginEnabled?"Email OTP":""].filter(Boolean).join(" + ");const emailStatus=x.email?(x.emailVerifiedAt?'<span class="identity-badge verified">✓ Email verified</span>':'<span class="identity-badge pending">Email not verified</span>'):'<span class="identity-badge muted">No email</span>',mobileStatus=x.mobile?'<span class="identity-badge muted">Mobile saved · contact only</span>':'<span class="identity-badge muted">No mobile</span>';return '<div class="member-row">'+memberAvatarMarkup(x.id,"admin")+'<div><strong>'+h(x.name)+'</strong><small>@'+h(x.username)+'</small><small>Login: '+h(methods||"Disabled")+'</small></div><div class="member-contact"><strong>'+h(x.email||"No email")+'</strong><small>'+h(x.mobile||"No mobile")+'</small><div class="identity-badges">'+emailStatus+mobileStatus+'</div><small>Access: '+h(access)+'</small></div><span class="role-chip">'+(x.role==="ADMIN"?"ADMIN":"MEMBER")+'</span><span class="active-chip '+(!x.active?'inactive':'')+'">'+(x.active?'● Active':'● Inactive')+'</span><div class="member-actions"><button class="tiny-button photo-button" data-action="manage-member-photo" data-id="'+h(x.id)+'">'+(x.photoThumbData?'Update photo':'Add photo')+'</button><button class="tiny-button" data-action="edit-member" data-id="'+h(x.id)+'">Edit</button><button class="tiny-button" data-action="set-password" data-id="'+h(x.id)+'">Set/change password</button></div></div>';}).join("");
+  const labels={EXPENSES:"Exp",INCOME:"Income",TARGETS:"Targets",DATES:"Reminders",CALENDAR:"Calendar",PHOTOS:"Photos",EXPERIENCES:"Experiences",DIARY:"Diary",STICKY_WRITE:"Manage notifications"}; const items=state.data.adminMembers||[]; $("memberCount").textContent=plural(items.length,"person","people"); $("memberList").innerHTML=items.map(function(x){const access=x.role==="ADMIN"?"All sections · Manage notifications":(x.permissions||[]).map(function(key){return labels[key]||key;}).join(", ")||"No sections",methods=[x.passwordLoginEnabled!==false?"Password":"",x.otpLoginEnabled?"Email OTP":""].filter(Boolean).join(" + ");const emailStatus=x.email?(x.emailVerifiedAt?'<span class="identity-badge verified">✓ Email verified</span>':'<span class="identity-badge pending">Email not verified</span>'):'<span class="identity-badge muted">No email</span>',mobileStatus=x.mobile?'<span class="identity-badge muted">Mobile saved · contact only</span>':'<span class="identity-badge muted">No mobile</span>';return '<div class="member-row">'+memberAvatarMarkup(x.id,"admin")+'<div><strong>'+h(x.name)+'</strong><small>@'+h(x.username)+'</small><small>Login: '+h(methods||"Disabled")+'</small></div><div class="member-contact"><strong>'+h(x.email||"No email")+'</strong><small>'+h(x.mobile||"No mobile")+'</small><div class="identity-badges">'+emailStatus+mobileStatus+'</div><small>Access: '+h(access)+'</small></div><span class="role-chip">'+(x.role==="ADMIN"?"ADMIN":"MEMBER")+'</span><span class="active-chip '+(!x.active?'inactive':'')+'">'+(x.active?'● Active':'● Inactive')+'</span><div class="member-actions"><button class="tiny-button photo-button" data-action="manage-member-photo" data-id="'+h(x.id)+'">'+(x.photoThumbData?'Update photo':'Add photo')+'</button><button class="tiny-button" data-action="edit-member" data-id="'+h(x.id)+'">Edit</button><button class="tiny-button" data-action="set-password" data-id="'+h(x.id)+'">Set/change password</button></div></div>';}).join("");
 }
 
 function renderAdminHealth() {
@@ -4637,113 +4512,6 @@ async function testSystemConnections() {
   }
 }
 
-function renderStickyNotes() {
-  if (!state.data || !canUseStickyNotes()) return;
-  const notes = state.data.stickyNotes || [];
-  const active = notes.filter(function (note) { return note.status !== "COMPLETED"; });
-  const completed = notes.filter(function (note) { return note.status === "COMPLETED"; });
-  $("stickyActiveCount").textContent = active.length;
-  $("stickyLauncher").setAttribute("aria-label", "Open sticky-note side panel · " + plural(active.length, "active note"));
-  $("stickySectionTitle").textContent = state.stickyView === "active" ? "Targets & reminders" : "Completed history";
-  $("stickyBoardSummary").textContent = state.stickyView === "active" ? plural(active.length, "active note") : plural(completed.length, "completed note");
-  $("stickyTabActive").classList.toggle("active", state.stickyView === "active");
-  $("stickyTabCompleted").classList.toggle("active", state.stickyView === "completed");
-  $("stickyTabActive").setAttribute("aria-selected", state.stickyView === "active" ? "true" : "false");
-  $("stickyTabCompleted").setAttribute("aria-selected", state.stickyView === "completed" ? "true" : "false");
-  $("stickyCanvas").classList.toggle("hidden", state.stickyView !== "active");
-  $("stickyCompletedList").classList.toggle("hidden", state.stickyView !== "completed");
-
-  $("stickyCanvas").innerHTML = active.map(function (note, index) { return stickyNoteMarkup(note, index, false); }).join("");
-
-  $("stickyCompletedList").innerHTML = completed.map(function (note) {
-    const completedText = note.completedAt ? formatDate(note.completedAt) : "Completed";
-    const writeActions = canWriteStickyNotes() ? '<button type="button" data-action="restore-sticky" data-id="'+h(note.id)+'">↶ Restore</button>'+(mayDelete(note)?'<button class="delete" type="button" data-action="delete-sticky" data-id="'+h(note.id)+'">Delete</button>':'') : '<span class="sticky-readonly-chip">🔒 Read only</span>';
-    return '<article class="sticky-completed-card sticky-'+h(note.color||"yellow")+'" data-sticky-id="'+h(note.id)+'"><span class="sticky-completed-colour"></span><div><small>'+h(note.noteType==="REMINDER"?"REMINDER":"TARGET")+'</small><h4>'+h(note.title)+'</h4><p>'+h(note.body)+'</p><em>'+h(completedText)+' by '+h(memberName(note.completedBy))+(note.dueDate?' · Due '+h(formatDate(note.dueDate)):'')+'</em></div><div class="sticky-archive-actions">'+writeActions+'</div></article>';
-  }).join("");
-
-  const empty = state.stickyView === "active" ? !active.length : !completed.length;
-  $("stickyEmpty").classList.toggle("hidden", !empty);
-  $("stickyEmpty").querySelector("strong").textContent = state.stickyView === "active" ? "No active sticky notes" : "No completed sticky notes";
-  $("stickyEmpty").querySelector("p").textContent = state.stickyView === "active" ? "Add a target or reminder here. Pin a note to keep it floating above the dashboard." : "Completed notes are stored in the separate Sticky Note Diary sheet and can be restored.";
-  renderStickyPinnedLayer(active);
-}
-
-function stickyNoteMarkup(note, index, pinnedOverlay) {
-  const width = Math.max(220, Math.min(520, Number(note.width || 280)));
-  const height = Math.max(160, Math.min(500, Number(note.height || 220)));
-  let x = Math.max(0, Math.min(2000, Number(note.positionX || 20)));
-  let y = Math.max(0, Math.min(2000, Number(note.positionY || 20)));
-  if (pinnedOverlay && window.matchMedia("(max-width: 640px)").matches) { x = 0; y = 8 + index * 30; }
-  const dueClass = note.dueDate && note.dueDate < todayIso() ? " overdue" : "";
-  const dueText = note.dueDate ? ((dueClass ? "Overdue · " : "Due · ") + formatDate(note.dueDate)) : "No due date";
-  const z = note.pinned ? 5000 + index : 20 + index;
-  const collapseControl = note.pinned ? '<button class="sticky-locked-open" type="button" disabled title="Pinned notes stay open">🔒</button>' : '<button type="button" data-action="collapse-sticky" data-id="'+h(note.id)+'" title="'+(note.collapsed?'Open note':'Collapse note')+'">'+(note.collapsed?'▾':'▴')+'</button>';
-  const titleControl = note.pinned ? '<strong class="sticky-note-title" title="This pinned note stays open">'+h(note.title)+'</strong>' : '<button class="sticky-note-title" type="button" data-action="collapse-sticky" data-id="'+h(note.id)+'" title="Open or collapse this note">'+h(note.title)+'</button>';
-  const footerCollapse = note.pinned
-    ? '<button class="collapse-action locked" type="button" disabled title="Unpin this note before collapsing it">🔒 Stays open</button>'
-    : '<button class="collapse-action" type="button" data-action="collapse-sticky" data-id="'+h(note.id)+'">▴ Collapse</button>';
-  const contentActions = canWriteStickyNotes() ? '<button type="button" data-action="edit-sticky" data-id="'+h(note.id)+'">Edit</button><button class="complete" type="button" data-action="complete-sticky" data-id="'+h(note.id)+'">✓ Complete</button>'+(mayDelete(note)?'<button class="delete" type="button" data-action="delete-sticky" data-id="'+h(note.id)+'">Delete</button>':'') : '<span class="sticky-readonly-chip">🔒 Read only</span>';
-  return '<article class="sticky-note sticky-'+h(note.color||"yellow")+(!note.pinned&&note.collapsed?' collapsed':'')+(note.pinned?' pinned':'')+(pinnedOverlay?' pinned-overlay-note':'')+'" data-sticky-id="'+h(note.id)+'" style="left:'+x+'px;top:'+y+'px;--overlay-top:'+y+'px;width:'+width+'px;height:'+height+'px;z-index:'+z+'">'+
-    '<header class="sticky-note-head sticky-drag-handle"><span class="sticky-move-label">⠿ Move note</span><span class="sticky-type">'+(note.noteType==="REMINDER"?'REMINDER':'TARGET')+'</span>'+titleControl+'<div class="sticky-head-actions">'+collapseControl+'</div></header>'+
-    '<div class="sticky-note-content"><span class="sticky-pinned-label '+(note.pinned?'':'hidden')+'">📌 PINNED OPEN</span><p>'+h(note.body)+'</p><small class="sticky-due'+dueClass+'">'+h(dueText)+'</small><small>Added by '+h(memberName(note.createdBy))+'</small></div>'+
-    '<footer class="sticky-note-actions"><button class="pin-action" type="button" data-action="pin-sticky" data-id="'+h(note.id)+'">'+(note.pinned?'📌 Unpin':'📌 Pin open')+'</button>'+footerCollapse+contentActions+'<span class="sticky-size-actions"><button type="button" data-action="auto-fit-sticky" data-id="'+h(note.id)+'" title="Fit the note to its content">Auto-fit</button><button type="button" data-action="shrink-sticky" data-id="'+h(note.id)+'" title="Decrease note size">−</button><button type="button" data-action="grow-sticky" data-id="'+h(note.id)+'" title="Increase note size">＋</button></span></footer><span class="sticky-resize-handle" title="Drag to resize" aria-label="Resize sticky note"></span></article>';
-}
-
-function renderStickyPinnedLayer(activeNotes) {
-  if (!state.data || !canUseStickyNotes()) { $("stickyPinnedLayer").classList.add("hidden"); return; }
-  const notes = activeNotes || (state.data.stickyNotes || []).filter(function (note) { return note.status !== "COMPLETED"; });
-  const pinned = notes.filter(function (note) { return note.pinned; });
-  const boardOpen = !$("stickyBoard").classList.contains("hidden");
-  $("stickyPinnedCanvas").innerHTML = pinned.map(function (note, index) { return stickyNoteMarkup(note, index, true); }).join("");
-  $("stickyPinnedLayer").classList.toggle("hidden", boardOpen || !pinned.length);
-}
-
-function startStickyDrag(event) {
-  if (window.matchMedia("(max-width: 640px)").matches || event.button !== 0 || event.target.closest("button")) return;
-  const handle = event.target.closest(".sticky-drag-handle"); if (!handle) return;
-  const element = handle.closest(".sticky-note"), note = state.data.stickyNotes.find(function (item) { return item.id === element.dataset.stickyId; }); if (!note) return;
-  if (element.closest("#stickyBoard")) return;
-  event.preventDefault();
-  state.stickyHighestZ += 1; element.style.zIndex = note.pinned ? 3000 + state.stickyHighestZ : 300 + state.stickyHighestZ;
-  element.classList.add("dragging");
-  state.stickyDrag = { element: element, container: element.parentElement, note: note, startClientX: event.clientX, startClientY: event.clientY, startX: parseFloat(element.style.left) || 0, startY: parseFloat(element.style.top) || 0 };
-}
-function moveStickyDrag(event) {
-  const drag = state.stickyDrag; if (!drag) return;
-  event.preventDefault();
-  const canvas = drag.container, maxX = Math.max(canvas.clientWidth, canvas.scrollWidth) - drag.element.offsetWidth, maxY = Math.max(canvas.clientHeight, canvas.scrollHeight) - drag.element.offsetHeight;
-  const x = Math.max(0, Math.min(maxX, drag.startX + event.clientX - drag.startClientX));
-  const y = Math.max(0, Math.min(maxY, drag.startY + event.clientY - drag.startClientY));
-  drag.element.style.left = Math.round(x) + "px"; drag.element.style.top = Math.round(y) + "px";
-}
-function endStickyDrag() {
-  const drag = state.stickyDrag; if (!drag) return;
-  drag.element.classList.remove("dragging"); drag.note.positionX = Math.round(parseFloat(drag.element.style.left) || 0); drag.note.positionY = Math.round(parseFloat(drag.element.style.top) || 0);
-  state.stickyDrag = null; queueStickyLayoutSave(drag.note);
-}
-
-function startStickyResize(event) {
-  const handle = event.target.closest(".sticky-resize-handle"); if (!handle || event.button !== 0) return;
-  const element = handle.closest(".sticky-note"), note = state.data.stickyNotes.find(function(item){return item.id===element.dataset.stickyId;}); if (!note) return;
-  event.preventDefault(); event.stopPropagation();
-  handle.setPointerCapture(event.pointerId); element.classList.add("resizing");
-  state.stickyResize = { element: element, note: note, startX: event.clientX, startY: event.clientY, startWidth: element.offsetWidth, startHeight: element.offsetHeight };
-}
-
-function moveStickyResize(event) {
-  const resize = state.stickyResize; if (!resize) return;
-  event.preventDefault();
-  const width = Math.max(220, Math.min(520, resize.startWidth + event.clientX - resize.startX));
-  const height = Math.max(160, Math.min(500, resize.startHeight + event.clientY - resize.startY));
-  resize.element.style.width = Math.round(width) + "px"; resize.element.style.height = Math.round(height) + "px";
-}
-
-function endStickyResize() {
-  const resize = state.stickyResize; if (!resize) return;
-  resize.element.classList.remove("resizing"); resize.note.width = Math.round(resize.element.offsetWidth); resize.note.height = Math.round(resize.element.offsetHeight);
-  state.stickyResize = null; queueStickyLayoutSave(resize.note);
-}
-
 function renderGlobalSearch() {
   const q=normalize($("globalSearch").value); if(q.length<2){$("globalSearchResults").innerHTML='<p class="muted">Type at least 2 characters to search all family records.</p>';return;} let results=[];
   if(hasModuleAccess("EXPENSES"))state.data.expenses.forEach(function(x){const expense=normalizeExpense(x);if(normalize([expense.status,expense.category,expense.subcategory,majorPlanName(expense.majorPlanId),majorPlanPhaseName(expense.majorPlanPhaseId),expense.sentTo,expense.fromAccount,expense.reason].join(" ")).includes(q))results.push({view:"expenses",icon:expense.status==="PLANNED"?"◷":"₹",title:expense.reason||expense.sentTo,meta:(expense.status==="PLANNED"?"Preplanned · ":"")+expense.category+(expense.majorPlanId?" · "+majorPlanName(expense.majorPlanId):"")+" · "+money(x.amount)+" · "+formatDate(x.date)});});
@@ -4758,8 +4526,8 @@ function renderGlobalSearch() {
   if(hasModuleAccess("EXPERIENCES"))state.data.experiences.forEach(function(x){if(normalize([x.title,x.place,x.story,x.tags].join(" ")).includes(q))results.push({view:"experiences",icon:"✦",title:x.title,meta:formatDate(x.experienceDate)+" · "+memberName(x.createdBy)});});
   if(hasModuleAccess("DIARY"))state.data.diary.forEach(function(x){if(normalize([x.title,x.body,x.mood,x.tags].join(" ")).includes(q))results.push({view:"diary",icon:"☷",title:x.title,meta:formatDate(x.diaryDate)+" · "+memberName(x.createdBy)});});
   state.data.familyPeople.forEach(function(x){if(normalize([x.name,x.relationLabel,x.branch,x.notes,x.birthOdiaMonth,x.birthOdiaPaksha,x.birthOdiaTithi,x.deathOdiaMonth,x.deathOdiaPaksha,x.deathOdiaTithi,familyPersonName(x.fatherId),familyPersonName(x.motherId),familyPersonName(x.spouseId)].join(" ")).includes(q))results.push({view:"family",icon:x.lifeStatus==="DECEASED"?"✦":"♧",title:x.name,meta:(x.relationLabel||"Family member")+(x.branch?" · "+x.branch:"")+(x.lifeStatus==="DECEASED"?" · Remembered":"")});});
-  if(canUseStickyNotes())state.data.stickyNotes.forEach(function(x){if(normalize([x.title,x.body,x.noteType,x.color].join(" ")).includes(q))results.push({view:"home",icon:"🗒",title:x.title,meta:(x.noteType==="REMINDER"?"Reminder":"Target")+" sticky note · "+(x.status==="COMPLETED"?"Completed":"Active"),stickyId:x.id,stickyStatus:x.status});});
-  results=results.slice(0,30); $("globalSearchResults").innerHTML=results.length?results.map(function(x){return '<button class="search-result" data-search-view="'+h(x.view)+'"'+(x.stickyId?' data-search-sticky="'+h(x.stickyId)+'" data-search-status="'+h(x.stickyStatus)+'"':'')+'><span>'+h(x.icon)+'</span><div><strong>'+h(x.title)+'</strong><small>'+h(x.meta)+'</small></div></button>';}).join(""):'<p class="muted">No matching family records.</p>'; all("[data-search-view]",$("globalSearchResults")).forEach(function(btn){btn.addEventListener("click",function(){ $("searchDialog").close(); goTo(btn.dataset.searchView); if(btn.dataset.searchSticky){openStickyBoard(btn.dataset.searchStatus==="COMPLETED"?"completed":"active");setTimeout(function(){const note=all("[data-sticky-id]").find(function(item){return item.dataset.stickyId===btn.dataset.searchSticky;});if(note){note.classList.add("sticky-highlight");note.scrollIntoView({block:"center",inline:"center"});setTimeout(function(){note.classList.remove("sticky-highlight");},1800);}},80);} });});
+  if(canUseNotifications())getNotificationRecords().filter(x=>x.visible).forEach(x=>{if(normalize([x.title,x.body].join(" ")).includes(q))results.push({view:"home",icon:"◉",title:x.title,meta:"Family notification",noticeId:x.id});});
+  results=results.slice(0,30); $("globalSearchResults").innerHTML=results.length?results.map(function(x){return '<button class="search-result" data-search-view="'+h(x.view)+'"'+(x.noticeId?' data-search-notice="'+h(x.noticeId)+'"':'')+'><span>'+h(x.icon)+'</span><div><strong>'+h(x.title)+'</strong><small>'+h(x.meta)+'</small></div></button>';}).join(""):'<p class="muted">No matching family records.</p>'; all("[data-search-view]",$("globalSearchResults")).forEach(function(btn){btn.addEventListener("click",function(){ $("searchDialog").close(); goTo(btn.dataset.searchView); if(btn.dataset.searchNotice){const notice=all("[data-notice-id]",$("noticeList")).find(el=>el.dataset.noticeId===btn.dataset.searchNotice);if(notice)notice.scrollIntoView({block:"center",behavior:prefersReducedMotion()?"auto":"smooth"});} });});
 }
 
 const MAX_ORIGINAL_PHOTO_BYTES=20*1024*1024;

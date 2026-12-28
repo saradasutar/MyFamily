@@ -1,0 +1,164 @@
+'use strict';
+// Browser release gate: no production credentials, data or requests.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
+const root=path.resolve(__dirname,'..'),out=path.resolve('browser-test-results');
+fs.mkdirSync(out,{recursive:true});
+const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
+const server=http.createServer((req,res)=>{
+  const url=new URL(req.url,'http://127.0.0.1'),rel=decodeURIComponent(url.pathname).replace(/^\/MyFamily\/?/,'')||'index.html';
+  const file=path.resolve(root,rel);
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
+  res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
+  fs.createReadStream(file).pipe(res);
+});
+const permissions=['EXPENSES','INCOME','TARGETS','CALENDAR','DATES','PHOTOS','EXPERIENCES','DIARY','STICKY_WRITE'];
+const today='2026-12-21',version='1.0.82';
+function expense(id,date,amount,reason,status='PAID'){
+ return {id,date,amount,reason,status,entryType:status==='PAID'?'REGULAR':'PREPLANNED',category:'Food',subcategory:'Groceries',sentTo:'Demo shop',fromAccount:'Demo cash',createdBy:'M1',memberId:'M1',paidByMemberId:'M1',createdAt:date+'T08:00:00Z'};
+}
+function fixture(perms){
+ const notice=(id,title,body,color,noteType='REMINDER',status='ACTIVE',dueDate='')=>({id,title:'[MFNOTICE1] '+title,body,color,noteType,status,dueDate,createdAt:today+'T08:00:00Z',createdBy:'M1'});
+ return {stickyNotes:[notice('N1','Family gathering','First line\nSecond line','pink'),notice('N2','Important reminder','Bring documents','blue'),notice('N3','Family news','Good news','green'),notice('N4','Private target update','Target-only message','purple','TARGET'),notice('N5','Hidden announcement','Not published','yellow','REMINDER','COMPLETED'),notice('N6','Expired announcement','Do not show','orange','REMINDER','ACTIVE','2026-12-20'),{id:'LEGACY',title:'Old private sticky note',body:'Legacy note body',noteType:'REMINDER',status:'ACTIVE',color:'pink',pinned:true}],backendVersion:version,user:{id:'M1',name:'Demo Member',role:'MEMBER',emailVerified:true,permissions:perms},settings:{familyName:'Demo Family',currency:'INR',monthlyExpenseBudget:5000},members:[{id:'M1',name:'Demo Member'},{id:'M2',name:'Demo Relative'}],expenses:[expense('E1','2026-12-01',100,'Older groceries'),expense('E2',today,200,'Newest groceries'),expense('E3','2026-12-15',800,'Planned purchase','PLANNED'),expense('E4','2026-11-01',50,'Previous month')],income:[{id:'I1',date:today,amount:1000,source:'Private income demo',category:'Salary',receivedBy:'M1',createdBy:'M1',createdAt:today+'T08:00:00Z'}],targets:[{id:'T1',title:'Demo savings',targetAmount:1000,currentAmount:500,ownerId:'ALL'}],recurringExpenses:[{id:'R1',title:'Demo bills',estimatedAmount:90,nextDueDate:'2026-12-25',daysUntil:4,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1',category:'Utilities',subcategory:'Electricity'},{id:'R2',title:'Overdue bills',estimatedAmount:30,nextDueDate:'2026-12-20',daysUntil:-1,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1'}]};
+}
+function assertMoney(value,expected){assert.equal(Number(value.replace(/[^0-9.-]/g,'')),expected,value);}
+async function checkWidth(page,label){
+ const sizes=await page.evaluate(()=>{
+   const viewport=innerWidth,documentWidth=document.documentElement.scrollWidth;
+   const offenders=[...document.querySelectorAll('body *')].flatMap(el=>{
+     const r=el.getBoundingClientRect(),css=getComputedStyle(el);
+     if(!r.width||!r.height||r.right<=viewport+0.5||css.visibility==='hidden')return [];
+     return [{tag:el.tagName,id:el.id,class:typeof el.className==='string'?el.className:'svg',left:Math.round(r.left*10)/10,right:Math.round(r.right*10)/10,width:Math.round(r.width*10)/10,overflow:css.overflowX,position:css.position}];
+   }).sort((a,b)=>b.right-a.right).slice(0,25);
+   return {viewport,document:documentWidth,body:document.body.scrollWidth,finance:document.querySelector('#familyFinanceOverview').getBoundingClientRect().right,offenders};
+ });
+ if(sizes.document>sizes.viewport+2)await page.screenshot({path:path.join(out,label.toLowerCase().replace(/[^a-z]+/g,'-')+'-overflow.png'),fullPage:true});
+ assert(sizes.document<=sizes.viewport+2,label+': document overflows viewport '+JSON.stringify(sizes));
+}
+async function main(){
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+ async function setup(viewport,perms,filename,role="MEMBER",withProjects=false,withTargetSync=false){
+   const data=fixture(perms),requests=[],errors=[],expenseWrites=[];
+   if(withProjects){data.majorPlans=[{id:"P1",name:"House construction",status:"ACTIVE",proposedAmount:10000},{id:"P2",name:"Renovation",status:"ACTIVE",proposedAmount:3000},{id:"P3",name:"Archived project",status:"ARCHIVED",proposedAmount:1000}];data.majorPlanPhases=[{id:"PH1",majorPlanId:"P1",name:"Materials",active:true,sortOrder:1},{id:"PH2",majorPlanId:"P1",name:"Archived phase",active:false,sortOrder:2},{id:"PH3",majorPlanId:"P2",name:"Painting",active:true,sortOrder:1}];}
+   data.user.role=role;
+   data.targets=[{id:"T1",title:"Bhubaneswar home completion",category:"Home",targetAmount:700000,currentAmount:0,ownerId:"M1",dueDate:"2027-12-31",createdBy:"M1",updatedAt:"2026-12-20T08:00:00Z"},{id:"T2",title:"Village home completion",category:"Home",targetAmount:50000,currentAmount:250000,ownerId:"M2",dueDate:"2027-03-31",createdBy:"M2",updatedAt:"2026-12-20T08:00:00Z"}];
+   if(withTargetSync)data.targetPlanningVersion=1;
+   const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
+   const page=await context.newPage();
+   page.on('pageerror',err=>errors.push(err.message));
+   await page.clock.setFixedTime(new Date('2026-12-21T06:30:00Z'));
+   await context.addInitScript(o=>{if(location.origin===o)sessionStorage.setItem('familyDashboardToken','DEMO_FIXTURE_TOKEN');},origin);
+   // Deny all external network except the simulated Apps Script form response.
+   await context.route('**/*',async route=>{
+     const req=route.request(),u=new URL(req.url());
+     if(u.origin===origin)return route.continue();
+     if(u.origin!=='https://script.google.com'||req.method()!=='POST')return route.abort();
+     const params=new URLSearchParams(req.postData()||''),action=params.get('action'),id=params.get('requestId');
+     const payload=JSON.parse(params.get('payload')||'{}');
+     requests.push(action);
+     let ok=true,result={};
+     if(action==='bootstrap')result=data;
+     else if(action==='version')result={version};
+     else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}
+     else if(action==='createTarget') {data.targets.push({...payload,id:"NEW_TARGET",currentAmount:0,targetAmount:Number(payload.targetAmount),createdBy:data.user.id,updatedAt:"2026-12-21T08:00:00Z"});result={id:"NEW_TARGET"};}
+     else if(action==='addContribution') {const item=data.targets.find(t=>t.id===payload.targetId);if(!item)ok=false;else item.currentAmount+=Number(payload.amount);}
+     else if(action==='createExpense') {expenseWrites.push(payload);const savedId=expenseWrites.length===1?'SAVED':'SAVED'+expenseWrites.length;data.expenses.push({...expense(savedId,payload.date,Number(payload.amount),payload.reason,payload.entryType==='PREPLANNED'?'PLANNED':'PAID'),...payload,id:savedId,amount:Number(payload.amount)});result={message:'Saved'};}
+     else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
+     else if(action==='updateStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else Object.assign(n,payload);}
+     else if(action==='completeStickyNote'||action==='restoreStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else n.status=action==='completeStickyNote'?'COMPLETED':'ACTIVE';}
+     else if(['keepAlive','logout','getActivitiesJournalLinks','getActivitiesJournal'].includes(action))result={};
+     else {ok=false;result={};}
+     const message=JSON.stringify({familyDashboardResponse:true,requestId:id,ok,data:result,error:'Mock action not supported: '+action}).replace(/</g,'\\u003c');
+     return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><script>parent.postMessage('+message+',"'+origin+'");</script>'});
+   });
+   try {
+     await page.goto(origin+'/MyFamily/',{waitUntil:'domcontentloaded'});
+     await page.locator('#appShell:not(.hidden)').waitFor({timeout:20000});
+     await page.locator('#familyFinanceOverview:not(.hidden)').waitFor();
+     return {context,page,data,requests,errors,expenseWrites};
+   }catch(e){await page.screenshot({path:path.join(out,filename+'-failed.png'),fullPage:true}).catch(()=>{});await context.close();throw e;}
+ }
+
+ try{
+  let run=await setup({width:390,height:844},permissions,'target-local','ADMIN'),{page,context,errors}=run;
+  await page.evaluate(()=>goTo("targets"));
+  await page.locator('#targetGrid .target-card').first().waitFor();
+  const card=page.locator('[data-target-id="T2"]');
+  assert((await card.innerText()).includes("500%"));
+  assert((await card.innerText()).includes("₹2,00,000.00 surplus"));
+  assert((await card.innerText()).includes("Planning"));
+  assert((await page.locator('.target-stat-amber').innerText()).includes("₹7,00,000.00"));
+  assert((await page.locator('#targetSyncNote').innerText()).includes("this device"));
+  await checkWidth(page,"Mobile targets");
+  await page.screenshot({path:path.join(out,"mobile-targets.png"),fullPage:true});
+  await card.locator('[data-action="edit-target"]').click();
+  assert(await page.locator('#targetTitle').isDisabled());
+  await page.locator('#targetTemplate').click();
+  assert.equal(await page.locator('.target-phase-editor-row').count(),3);
+  await page.locator('.target-phase-name').first().fill('Budget approval');
+  await page.locator('.target-phase-state').first().selectOption('COMPLETED');
+  await page.locator('#targetPlanStatus').selectOption('COMPLETED');
+  await page.locator('#targetSaveButton').click();
+  assert(await page.locator('#targetDialog').isVisible(),"Cannot mark incomplete phases completed");
+  await page.locator('#targetPlanStatus').selectOption('IN_PROGRESS');
+  await page.locator('.target-phase-date').first().fill('2027-01-05');
+  await page.locator('[data-phase-move="1"][data-phase-index="0"]').click();
+  assert.equal(await page.locator('.target-phase-name').nth(1).inputValue(),'Budget approval');
+  await page.screenshot({path:path.join(out,"mobile-target-edit.png"),fullPage:true});
+  await page.locator('#targetSaveButton').click();
+  await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
+  assert((await card.innerText()).includes("1 of 3 phases complete"));
+  assert((await card.innerText()).includes("Device-only plan"));
+  assert(!run.requests.includes("updateTargetPlan"));
+  await page.reload();
+  await page.locator('#appShell:not(.hidden)').waitFor();
+  await page.evaluate(()=>goTo("targets"));
+  assert((await card.innerText()).includes("1 of 3 phases complete"));
+  await page.locator('#targetStatusFilter').selectOption("funded");
+  assert.equal(await page.locator('#targetGrid .target-card').count(),1);
+  await page.locator('#targetStatusFilter').selectOption("completed");
+  assert.equal(await page.locator('#targetGrid .target-card').count(),0);
+  await page.locator('#targetStatusFilter').selectOption("");
+  await page.locator('#targetSearch').fill("Bhubaneswar");
+  assert.equal(await page.locator('#targetGrid .target-card').count(),1);
+  await page.locator('#targetSearch').fill("");
+  await page.locator('[data-target-id="T1"] [data-action="contribute"]').click();
+  await page.locator('#contributionAmount').fill("1000");
+  await page.locator('#contributionForm button[type="submit"]').click();
+  await page.locator('#contributionDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.querySelector('[data-target-id="T1"]').innerText.includes("₹1,000.00"));
+  assert.equal(run.data.targets[0].currentAmount,1000);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  run=await setup({width:1280,height:900},permissions,'target-synced','ADMIN',false,true);({page,context,errors}=run);
+  await page.evaluate(()=>goTo("targets"));
+  await page.locator('[data-target-id="T2"] [data-action="edit-target"]').click();
+  assert(await page.locator('#targetTitle').isEnabled());
+  await page.locator('#targetTitle').fill("Village renovation");
+  await page.locator('#targetAmount').fill("300000");
+  await page.locator('#targetTemplate').click();
+  for(const input of await page.locator('.target-phase-state').all())await input.selectOption("COMPLETED");
+  await page.locator('#targetPlanStatus').selectOption("COMPLETED");
+  await page.locator('#targetSaveButton').click();
+  await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.querySelector('[data-target-id="T2"]').innerText.includes("Village renovation"));
+  assert.equal(run.data.targets[1].currentAmount,250000);
+  assert.equal(run.data.targets[1].targetAmount,300000);
+  assert.equal(JSON.parse(run.data.targets[1].planJson).status,"COMPLETED");
+  assert((await page.locator('[data-target-id="T2"]').innerText()).includes("₹50,000.00 still needed"));
+  await checkWidth(page,"Desktop targets");
+  await page.screenshot({path:path.join(out,"desktop-targets.png"),fullPage:true});
+  assert.deepEqual(errors,[]);
+  await context.close();
+  run=await setup({width:390,height:844},permissions,'target-member','MEMBER',false,true);({page,context,errors}=run);
+  await page.evaluate(()=>goTo("targets"));
+  assert.equal(await page.locator('[data-target-id="T2"] [data-action="edit-target"]').count(),0);
+  assert.equal(await page.locator('[data-target-id="T1"] [data-action="edit-target"]').count(),1);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");
+ }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

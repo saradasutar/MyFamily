@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.90";
+const FRONTEND_VERSION = "1.0.91";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -1013,7 +1013,7 @@ function prepareNewDialog(id) {
   if (id === "majorPlanDialog") { $("majorPlanDialogTitle").textContent="Create major plan"; $("majorPlanStartDate").value=todayIso(); const target=new Date(); target.setFullYear(target.getFullYear()+1); $("majorPlanTargetDate").value=[target.getFullYear(),String(target.getMonth()+1).padStart(2,"0"),String(target.getDate()).padStart(2,"0")].join("-"); fillMemberSelect($("majorPlanOwner"),"ALL",true); $("majorPlanPhaseList").innerHTML=""; ["Planning / approvals","Main work","Finishing"].forEach(function(name){addMajorPlanPhaseRow({name:name,proposedAmount:""});}); updateMajorPlanPhaseBudgetSummary(); }
   if (id === "bulkExpenseDialog") $("bulkExpenseForm").reset();
   if (id === "incomeDialog") { $("incomeDialogTitle").textContent = "Add income"; fillMemberSelect($("incomeReceivedBy"), state.data.user.id); }
-  if (id === "targetDialog") { $("targetForm").reset(); $("targetDueDate").value = todayIso(); fillMemberSelect($("targetOwner"), state.data.user.id, true); }
+  if (id === "targetDialog") { $("targetForm").reset(); resetTargetEditor(); $("targetDueDate").value = todayIso(); fillMemberSelect($("targetOwner"), state.data.user.id, true); }
   if (id === "contributionDialog") { $("contributionForm").reset(); $("contributionDate").value = todayIso(); }
   if (id === "dateDialog") { $("dateDialogTitle").textContent = "Add important date"; $("importantDateCalendarSystem").value="GREGORIAN"; $("importantDateReminderBasis").value="GREGORIAN_ODIA"; $("importantDateOdiaMonth").value="BAISAKHA"; $("importantDateOdiaPaksha").value="SHUKLA"; $("importantDateOdiaTithi").value="1"; $("importantDateOdiaEquivalent").value=todayIso(); state.pendingImportantDatePhoto=null; state.removeImportantDatePhoto=false; $("importantDatePhotoFile").value=""; setImportantDatePhotoPreview(null); $("removeImportantDatePhoto").classList.add("hidden"); $("importantDateAdminControls").classList.toggle("hidden",!isAdmin()); const saka=gregorianToSaka($("importantDateValue").value||todayIso()); if(saka){$("importantDateSakaYear").value=saka.year;$("importantDateSakaMonth").value=String(saka.month);$("importantDateSakaDay").value=saka.day;} syncImportantDateCalendar(); $("notifyEveryone").checked = true; $("recipientChecks").classList.add("hidden"); renderRecipientChecks([]); }
   if (id === "photoDialog") { $("photoForm").reset(); $("photoTakenDate").value = todayIso(); $("photoPreview").classList.add("hidden"); state.pendingPhoto = null; }
@@ -1447,6 +1447,11 @@ function bindForms() {
   $("viewExpenseReport").addEventListener("click", viewExpenseRange);
   $("incomeForm").addEventListener("submit", saveIncome);
   $("targetForm").addEventListener("submit", saveTarget);
+  ["targetStatusFilter","targetSort"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
+  $("targetSearch").addEventListener("input",renderTargets);
+  $("targetAddPhase").addEventListener("click",function(){const phases=targetEditorPhases();if(phases.length<24){phases.push({title:"",dueDate:"",status:"PLANNED"});renderTargetPhaseEditor(phases);const names=all(".target-phase-name",$("targetMilestoneEditor"));names[names.length-1].focus();}});
+  $("targetTemplate").addEventListener("click",function(){const phases=targetEditorPhases();if(phases.length){toast("Remove existing phases before using the template.","error");return;}renderTargetPhaseEditor(["Planning & budget","Execution","Final review & completion"].map(function(title){return {title,dueDate:"",status:"PLANNED"};}));});
+  $("targetMilestoneEditor").addEventListener("click",function(event){const button=event.target.closest("button");if(!button)return;const phases=targetEditorPhases();if(button.hasAttribute("data-phase-remove")){const index=Number(button.dataset.phaseRemove);if(phases[index]&&phases[index].title&&!window.confirm("Remove this phase from the plan?"))return;phases.splice(index,1);}else if(button.hasAttribute("data-phase-move")){const index=Number(button.dataset.phaseIndex),next=index+Number(button.dataset.phaseMove);if(next<0||next>=phases.length)return;[phases[index],phases[next]]=[phases[next],phases[index]];}else return;renderTargetPhaseEditor(phases);});
   $("contributionForm").addEventListener("submit", saveContribution);
   $("dateForm").addEventListener("submit", saveImportantDate);
   $("photoForm").addEventListener("submit", savePhoto);
@@ -1613,7 +1618,8 @@ function bindActions() {
     if (action === "edit-income") editIncome(id);
     if (action === "delete-income") confirmDelete("deleteIncome", id, "Delete this income entry?");
     if (action === "contribute") openContribution(id);
-    if (action === "delete-target") confirmDelete("deleteTarget", id, "Delete this target and its contribution history?");
+    if (action === "edit-target") editTarget(id);
+    if (action === "delete-target") { const item=state.data.targets.find(function(x){return x.id===id;}); if(item&&mayDelete(item)) confirmDelete("deleteTarget", id, "Permanently delete this target and its contribution history?"); }
     if (action === "edit-date") editImportantDate(id);
     if (action === "delete-date") confirmDelete("deleteImportantDate", id, "Delete this reminder?");
     if (action === "manage-odia-mappings") openOdiaMappingDialog(id);
@@ -2127,11 +2133,30 @@ async function saveIncome(event) {
 }
 async function saveTarget(event) {
   event.preventDefault();
-  await mutate("createTarget", { title: $("targetTitle").value.trim(), targetAmount: $("targetAmount").value, dueDate: $("targetDueDate").value, category: $("targetCategory").value, ownerId: $("targetOwner").value, notes: $("targetNotes").value.trim() }, "Target created.", "targetDialog");
+  if ($("targetSaveButton").disabled) return;
+  $("targetSaveButton").disabled=true;
+  try {
+  if(!hasModuleAccess("TARGETS"))return;
+  const payload={title:$("targetTitle").value.trim(),targetAmount:$("targetAmount").value,dueDate:$("targetDueDate").value,category:$("targetCategory").value,ownerId:$("targetOwner").value,notes:$("targetNotes").value.trim()};
+  const id=$("targetEditId").value;
+  if(!id){await mutate("createTarget",payload,"Target created. Open Edit plan to add phases.","targetDialog");return;}
+  const item=state.data.targets.find(function(x){return x.id===id;});if(!item||!mayDelete(item))return;
+  const raw={status:$("targetPlanStatus").value,phases:targetEditorPhases()};
+  if(raw.phases.some(function(p){return !p.title;}))return toast("Enter a name for every phase.","error");
+  if(raw.status==="COMPLETED"&&raw.phases.some(function(p){return p.status!=="COMPLETED";}))return toast("Complete all phases before marking the target completed.","error");
+  const plan=normalizeTargetPlan(raw);
+  if(targetPlansSynced()){
+    const result=await mutate("updateTargetPlan",Object.assign(payload,{id,plan,expectedUpdatedAt:$("targetEditId").dataset.updatedAt||""}),"Target and completion plan updated.","targetDialog");
+    if(result){try{localStorage.removeItem(localTargetPlanKey(id));}catch(error){}}
+  }else{
+    try{localStorage.setItem(localTargetPlanKey(id),JSON.stringify(plan));}catch(error){return toast("Could not save the device-only plan. Check storage permissions.","error");}
+    $("targetDialog").close();renderTargets();toast("Completion plan saved on this device only.","success");
+  }
+  } finally { $("targetSaveButton").disabled=false; }
 }
 async function saveContribution(event) {
   event.preventDefault();
-  await mutate("addContribution", { targetId: $("contributionTargetId").value, date: $("contributionDate").value, amount: $("contributionAmount").value, note: $("contributionNote").value.trim() }, "Progress added to the target.", "contributionDialog");
+  await mutate("addContribution", { targetId: $("contributionTargetId").value, date: $("contributionDate").value, amount: $("contributionAmount").value, note: $("contributionNote").value.trim() }, "Savings contribution added.", "contributionDialog");
 }
 async function saveImportantDate(event) {
   event.preventDefault();
@@ -2487,7 +2512,7 @@ function editIncome(id) {
   const item = state.data.income.find(function (x) { return x.id === id; }); if (!item) return;
   prepareNewDialog("incomeDialog"); $("incomeId").value = item.id; $("incomeDate").value = item.date; $("incomeAmount").value = item.amount; $("incomeSource").value = item.source; $("incomeCategory").value = item.category; fillMemberSelect($("incomeReceivedBy"), item.receivedBy); $("incomeMode").value = item.receivingMode; $("incomeDialogTitle").textContent = "Edit income"; openDialog("incomeDialog");
 }
-function openContribution(id) { const target = state.data.targets.find(function (x) { return x.id === id; }); if (!target) return; prepareNewDialog("contributionDialog"); $("contributionTargetId").value = id; $("contributionTitle").textContent = "Add to “" + target.title + "”"; openDialog("contributionDialog"); }
+function openContribution(id) { const target = state.data.targets.find(function (x) { return x.id === id; }); if (!target) return; prepareNewDialog("contributionDialog"); $("contributionTargetId").value = id; $("contributionTitle").textContent = "Add to “" + target.title + "”"; const f=targetFunding(target); $("targetContributionSummary").textContent="Saved "+money(f.saved)+" · "+(f.remaining?money(f.remaining)+" still needed":f.surplus?money(f.surplus)+" surplus":"Funding goal reached"); openDialog("contributionDialog"); }
 function editImportantDate(id) {
   const item = state.data.importantDates.find(function (x) { return x.id === id; }); if (!item) return;
   prepareNewDialog("dateDialog"); $("importantDateId").value = item.id; $("importantDateTitle").value = item.title; $("importantDateOccasion").value=item.occasionLabel||""; $("importantDateValue").value = item.eventDate; $("importantDateCalendarSystem").value=["GREGORIAN","SAKA","ODIA"].includes(item.calendarSystem)?item.calendarSystem:"GREGORIAN"; const saka=item.calendarDate?{year:Number(String(item.calendarDate).slice(0,4)),month:Number(String(item.calendarDate).slice(5,7)),day:Number(String(item.calendarDate).slice(8,10))}:gregorianToSaka(item.eventDate); if(saka){$("importantDateSakaYear").value=saka.year;$("importantDateSakaMonth").value=String(saka.month);$("importantDateSakaDay").value=saka.day;} $("importantDateOdiaYear").value=item.odiaYear||""; $("importantDateOdiaMonth").value=item.odiaMonth||"BAISAKHA"; $("importantDateOdiaPaksha").value=item.odiaPaksha||"SHUKLA"; $("importantDateOdiaTithi").value=item.odiaTithi||1; $("importantDateOdiaEquivalent").value=item.eventDate; syncImportantDateCalendar(); const basis=String(item.reminderBasis||"").toUpperCase()==="BOTH"?"GREGORIAN_SAKA":String(item.reminderBasis||item.calendarSystem||"GREGORIAN").toUpperCase(); $("importantDateReminderBasis").value=["GREGORIAN","SAKA","ODIA","GREGORIAN_SAKA","GREGORIAN_ODIA","SAKA_ODIA","ALL"].includes(basis)?basis:"GREGORIAN"; $("importantDateType").value = item.eventType; $("importantDateRepeat").checked = item.repeatYearly; $("importantDateRemind").value = item.remindDays; $("importantDateNotes").value = item.notes || ""; state.pendingImportantDatePhoto=null; state.removeImportantDatePhoto=false; setImportantDatePhotoPreview(item.photoThumbData||null); $("removeImportantDatePhoto").classList.toggle("hidden",!item.photoThumbData); $("importantDateAdminControls").classList.toggle("hidden",!isAdmin());
@@ -3332,7 +3357,85 @@ function printRecurringExpenses() {
 function filteredIncome() { const month=$("incomeMonth").value,cat=$("incomeCategoryFilter").value,member=$("incomeMemberFilter").value,q=normalize($("incomeSearch").value); return state.data.income.filter(function(x){return (!month||String(x.date).slice(0,7)===month)&&(!cat||x.category===cat)&&(!member||x.receivedBy===member)&&(!q||normalize([x.source,x.category,x.receivingMode,memberName(x.receivedBy)].join(" ")).includes(q));}).map(function(x){return Object.assign({},x,{receivedByName:memberName(x.receivedBy)});}); }
 function renderIncome() { const items=filteredIncome(),total=items.reduce(function(s,x){return s+Number(x.amount||0);},0); $("incomeTotals").innerHTML='<span class="total-pill green">'+plural(items.length,"entry","entries")+'</span><span class="total-pill green">Total '+h(money(total))+'</span>'; $("incomeRows").innerHTML=items.map(function(x){return '<tr><td>'+h(formatDate(x.date))+'</td><td><strong>'+h(x.source)+'</strong></td><td>'+h(x.category)+'</td><td>'+memberIdentityMarkup(x.receivedBy,true)+'</td><td>'+h(x.receivingMode)+'</td><td class="number"><strong>'+h(money(x.amount))+'</strong></td><td><div class="row-actions">'+(mayDelete(x)?'<button class="tiny-button" data-action="edit-income" data-id="'+h(x.id)+'">Edit</button><button class="danger-button" data-action="delete-income" data-id="'+h(x.id)+'">×</button>':'<span class="muted">View only</span>')+'</div></td></tr>';}).join(""); $("incomeEmpty").classList.toggle("hidden",items.length>0); }
 
-function renderTargets() { const items=state.data.targets,total=items.reduce(function(s,x){return s+Number(x.targetAmount||0);},0),saved=items.reduce(function(s,x){return s+Number(x.currentAmount||0);},0); $("targetSummary").innerHTML=items.length?'<span class="total-pill">Total goal '+h(money(total))+'</span><span class="total-pill green">Progress '+h(money(saved))+'</span>':""; $("targetGrid").innerHTML=items.map(function(x){const pct=Number(x.targetAmount)?Math.min(100,Math.round(Number(x.currentAmount)/Number(x.targetAmount)*100)):0;return '<article class="target-card"><div class="target-top"><div><small>'+h(x.category)+' · '+h(x.ownerId==="ALL"?"Whole family":memberName(x.ownerId))+'</small><h3>'+h(x.title)+'</h3><small>Due '+h(formatDate(x.dueDate))+'</small></div><span class="target-icon">◎</span></div><div class="progress-track"><div class="progress-fill" style="width:'+pct+'%"></div></div><div class="target-numbers"><span><strong>'+h(money(x.currentAmount))+'</strong> saved</span><span>'+pct+'% of '+h(money(x.targetAmount))+'</span></div><div class="target-actions"><button class="primary-button" data-action="contribute" data-id="'+h(x.id)+'">＋ Add progress</button>'+(mayDelete(x)?'<button class="danger-button" data-action="delete-target" data-id="'+h(x.id)+'">Delete</button>':"")+'</div></article>';}).join(""); $("targetEmpty").classList.toggle("hidden",items.length>0); }
+// Funding and project completion are independent, including for overfunded goals.
+function targetFunding(item) {
+  const target=Math.max(0,Math.round((Number(item.targetAmount)||0)*100)),saved=Math.max(0,Math.round((Number(item.currentAmount)||0)*100));
+  const rawPercent=target?Math.round(saved/target*10000)/100:0;
+  const percent=target&&saved<target?Math.min(99.99,rawPercent):rawPercent;
+  return {target:target/100,saved:saved/100,remaining:Math.max(0,target-saved)/100,surplus:Math.max(0,saved-target)/100,percent,bar:Math.min(100,percent),funded:target>0&&saved>=target};
+}
+function normalizeTargetPlan(raw) {
+  if(typeof raw==="string"){try{raw=JSON.parse(raw);}catch(error){raw={};}}
+  raw=raw&&typeof raw==="object"?raw:{};
+  const statuses=["PLANNED","IN_PROGRESS","COMPLETED"];
+  const phases=(Array.isArray(raw.phases)?raw.phases:[]).slice(0,24).map(function(p){return {title:String(p&&p.title||"").trim().slice(0,80),dueDate:/^\d{4}-\d{2}-\d{2}$/.test(String(p&&p.dueDate||""))?String(p.dueDate):"",status:statuses.includes(p&&p.status)?p.status:"PLANNED"};}).filter(function(p){return p.title;});
+  let status=statuses.includes(raw.status)?raw.status:"PLANNED";
+  if(status==="COMPLETED"&&phases.some(function(p){return p.status!=="COMPLETED";}))status="IN_PROGRESS";
+  return {status,phases};
+}
+function targetPlansSynced(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=1);}
+function localTargetPlanKey(id){return "myfamily-target-plan-v1:"+encodeURIComponent(state.data.user.id)+":"+encodeURIComponent(id);}
+function localTargetPlan(item){if(!mayDelete(item))return null;try{const raw=localStorage.getItem(localTargetPlanKey(item.id));return raw?normalizeTargetPlan(raw):null;}catch(error){return null;}}
+function targetPlanFor(item){return normalizeTargetPlan(targetPlansSynced()&&item.planJson?item.planJson:localTargetPlan(item));}
+function targetPlanLabel(status){return {PLANNED:"Planning",IN_PROGRESS:"In progress",COMPLETED:"Completed"}[status]||"Planning";}
+function targetDueInfo(date, today, completed){
+  const end=Date.parse(String(date||"").slice(0,10)+"T00:00:00Z"),start=Date.parse(String(today)+"T00:00:00Z");
+  if(!Number.isFinite(end)||!Number.isFinite(start))return {label:"No deadline",tone:"neutral",days:null};
+  const days=Math.round((end-start)/86400000);
+  if(completed)return {label:"Completed",tone:"green",days};
+  return days<0?{label:Math.abs(days)+"d overdue",tone:"red",days}:days===0?{label:"Due today",tone:"amber",days}:days<=30?{label:days+"d left",tone:"amber",days}:{label:days+"d left",tone:"neutral",days};
+}
+function targetSummaryTotals(items) {
+  return items.reduce(function(total,item){const f=targetFunding(item);total.target+=f.target;total.saved+=f.saved;total.remaining+=f.remaining;total.surplus+=f.surplus;return total;},{target:0,saved:0,remaining:0,surplus:0});
+}
+function renderTargets(){
+  const items=hasModuleAccess("TARGETS")?state.data.targets:[],today=todayIso(),totals=targetSummaryTotals(items);
+  const entries=items.map(function(item){const funding=targetFunding(item),plan=targetPlanFor(item),done=plan.phases.filter(function(p){return p.status==="COMPLETED";}).length;return {item,funding,plan,done,due:targetDueInfo(item.dueDate,today,plan.status==="COMPLETED")};});
+  const completed=entries.filter(function(e){return e.plan.status==="COMPLETED";}).length;
+  $("targetSummary").innerHTML=items.length?[
+    ["Total goal",money(totals.target),"purple"],["Saved",money(totals.saved),"teal"],["Still needed",money(totals.remaining),"amber"],["Completed",completed+" / "+items.length,"green"]
+  ].map(function(x){return '<div class="target-stat target-stat-'+x[2]+'"><small>'+h(x[0])+'</small><strong>'+h(x[1])+'</strong></div>';}).join(""):"";
+  $("targetSyncNote").textContent=targetPlansSynced()?"Funding and completion plans are shared with your family.":"Savings are shared. Completion plans are stored on this device until the backend upgrade is installed.";
+  const query=normalize($("targetSearch").value),filter=$("targetStatusFilter").value,sort=$("targetSort").value;
+  const visible=entries.filter(function(e){const x=e.item;return (!query||normalize([x.title,x.category,memberName(x.ownerId),x.notes].join(" ")).includes(query))&&(!filter||(filter==="funding"&&!e.funding.funded)||(filter==="funded"&&e.funding.funded)||(filter==="progress"&&e.plan.status==="IN_PROGRESS")||(filter==="completed"&&e.plan.status==="COMPLETED")||(filter==="overdue"&&e.due.days!==null&&e.due.days<0&&e.plan.status!=="COMPLETED"));});
+  visible.sort(function(a,b){if(sort==="newest")return String(b.item.createdAt||"").localeCompare(String(a.item.createdAt||""));if(sort==="remaining")return b.funding.remaining-a.funding.remaining;return String(a.item.dueDate||"9999").localeCompare(String(b.item.dueDate||"9999"));});
+  $("targetGrid").innerHTML=visible.map(function(e){
+    const x=e.item,f=e.funding,p=e.plan,phaseCount=p.phases.length,phasePct=phaseCount?Math.round(e.done/phaseCount*100):0;
+    const financialLabel=f.surplus>0?"Overfunded":f.funded?"Funded":f.saved>0?"Funding":"Not funded";
+    const phaseRows=p.phases.map(function(phase){const tone=phase.status==="COMPLETED"?"green":phase.status==="IN_PROGRESS"?"teal":"neutral";return '<li><span class="target-phase-dot target-tone-'+tone+'">'+(phase.status==="COMPLETED"?"✓":phase.status==="IN_PROGRESS"?"↗":"○")+'</span><div><strong>'+h(phase.title)+'</strong>'+(phase.dueDate?'<small>'+h(formatDate(phase.dueDate))+'</small>':"")+'</div><span class="target-phase-status">'+h(targetPlanLabel(phase.status))+'</span></li>';}).join("");
+    const edit=mayDelete(x),localPlan=(!targetPlansSynced()||!x.planJson)&&!!localTargetPlan(x);
+    return '<article class="target-card target-planner-card" data-target-id="'+h(x.id)+'"><div class="target-card-heading"><div class="target-card-category"><span class="target-category-icon">'+h(({Home:"⌂",Travel:"✈",Savings:"₹",Education:"▤",Health:"✚",Purchase:"◇",Celebration:"✦"})[x.category]||"◎")+'</span><span>'+h(x.category||"Family goal")+' · '+h(memberName(x.ownerId))+'</span></div><span class="target-chip target-tone-'+e.due.tone+'">'+h(e.due.label)+'</span></div><h3>'+h(x.title)+'</h3><div class="target-due-date">'+(x.dueDate?'Due '+h(formatDate(x.dueDate)):"No date set")+'</div>'+
+      '<div class="target-funding-block"><div class="target-section-label"><strong>Funding</strong><span class="target-chip target-tone-'+(f.funded?"green":"purple")+'">'+h(financialLabel)+' · '+f.percent+'%</span></div><div class="target-funding-values"><div><small>Saved</small><strong>'+h(money(f.saved))+'</strong></div><div><small>Target</small><strong>'+h(money(f.target))+'</strong></div></div><div class="target-progress-track" role="progressbar" aria-label="Funding" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+f.bar+'"><div class="target-progress-fill '+(f.funded?"funded":"")+'" style="width:'+f.bar+'%"></div></div><div class="target-funding-balance '+(f.surplus?"positive":"")+'">'+h(f.surplus?money(f.surplus)+" surplus":f.funded?"Funding goal reached":money(f.remaining)+" still needed")+'</div></div>'+
+      '<div class="target-completion-block"><div class="target-section-label"><strong>Completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details"><summary>'+e.done+' of '+phaseCount+' phases complete · '+phasePct+'%</summary><ol>'+phaseRows+'</ol></details>':'<small class="target-no-phases">No phases added'+(edit?" · Edit plan to get started.":".")+'</small>')+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+
+      (x.notes?'<details class="target-notes"><summary>Notes</summary><p>'+h(x.notes)+'</p></details>':"")+'<div class="target-planner-actions"><button class="primary-button" data-action="contribute" data-id="'+h(x.id)+'">＋ Add savings</button>'+(edit?'<button class="secondary-button target-edit-button" data-action="edit-target" data-id="'+h(x.id)+'">✎ Edit plan</button><details class="target-more"><summary aria-label="More target actions">⋯</summary><button class="danger-button" data-action="delete-target" data-id="'+h(x.id)+'">Delete target</button></details>':"")+'</div></article>';
+  }).join("");
+  $("targetEmpty").classList.toggle("hidden",visible.length>0);
+  $("targetEmpty").querySelector("h3").textContent=items.length?"No matching targets":"No targets yet";
+  $("targetEmpty").querySelector("p").textContent=items.length?"Try changing the filters or search.":"Create the first savings, purchase or family goal.";
+}
+function targetEditorPhases(){
+  return all(".target-phase-editor-row",$("targetMilestoneEditor")).map(function(row){return {title:row.querySelector(".target-phase-name").value.trim(),dueDate:row.querySelector(".target-phase-date").value,status:row.querySelector(".target-phase-state").value};});
+}
+function renderTargetPhaseEditor(phases){
+  $("targetMilestoneEditor").innerHTML=phases.map(function(p,i){return '<div class="target-phase-editor-row"><div class="target-phase-editor-heading"><strong>Phase '+(i+1)+'</strong><div><button type="button" data-phase-move="-1" data-phase-index="'+i+'" aria-label="Move phase up" '+(i===0?"disabled":"")+'>↑</button><button type="button" data-phase-move="1" data-phase-index="'+i+'" aria-label="Move phase down" '+(i===phases.length-1?"disabled":"")+'>↓</button><button type="button" data-phase-remove="'+i+'" aria-label="Remove phase">×</button></div></div><label>Name<input class="target-phase-name" required maxlength="80" value="'+h(p.title||"")+'" placeholder="e.g. Materials and approvals"></label><div class="two-fields"><label>Due date<input class="target-phase-date" type="date" value="'+h(p.dueDate||"")+'"></label><label>Status<select class="target-phase-state">'+["PLANNED","IN_PROGRESS","COMPLETED"].map(function(status){return '<option value="'+status+'" '+(p.status===status?"selected":"")+'>'+h(targetPlanLabel(status))+'</option>';}).join("")+'</select></label></div></div>';}).join("");
+  $("targetAddPhase").disabled=phases.length>=24;
+}
+function resetTargetEditor(){
+  $("targetEditId").value="";$("targetEditId").dataset.updatedAt="";$("targetDialogTitle").textContent="New target";$("targetSaveButton").textContent="Create target";$("targetEditorNote").classList.add("hidden");$("targetPlanEditor").classList.add("hidden");$("targetFinancialFields").classList.remove("hidden");$("targetPlanStatus").value="PLANNED";renderTargetPhaseEditor([]);
+  ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(id){$(id).disabled=false;});
+}
+function editTarget(id){
+  const item=state.data.targets.find(function(x){return x.id===id;});if(!item||!hasModuleAccess("TARGETS")||!mayDelete(item))return;
+  prepareNewDialog("targetDialog");
+  const synced=targetPlansSynced(),plan=targetPlanFor(item);
+  $("targetEditId").value=id;$("targetEditId").dataset.updatedAt=String(item.updatedAt||"");$("targetDialogTitle").textContent=synced?"Edit target & plan":"Edit completion plan";$("targetSaveButton").textContent=synced?"Save target & plan":"Save on this device";
+  $("targetTitle").value=item.title||"";$("targetAmount").value=item.targetAmount;$("targetDueDate").value=item.dueDate||"";$("targetNotes").value=item.notes||"";
+  if(!all("option",$("targetCategory")).some(function(o){return o.value===item.category;})){$("targetCategory").add(new Option(item.category||"Other",item.category||"Other"));}$("targetCategory").value=item.category||"Other";
+  fillMemberSelect($("targetOwner"),item.ownerId||"ALL",true);if(!$("targetOwner").value&&item.ownerId){$("targetOwner").add(new Option(memberName(item.ownerId),item.ownerId));$("targetOwner").value=item.ownerId;}
+  $("targetEditorNote").textContent=synced?"Existing savings and contribution history are preserved.": item.title+" · "+money(item.currentAmount)+" saved of "+money(item.targetAmount)+". Financial details are read-only until the backend upgrade. This completion plan is device-only.";$("targetEditorNote").classList.remove("hidden");
+  ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(key){$(key).disabled=!synced;});
+  $("targetFinancialFields").classList.toggle("hidden",!synced);$("targetPlanEditor").classList.remove("hidden");$("targetPlanStatus").value=plan.status;renderTargetPhaseEditor(plan.phases);openDialog("targetDialog");
+}
 function reminderBasis(item){let value=String(item&&item.reminderBasis||item&&item.calendarSystem||"GREGORIAN").toUpperCase();if(value==="BOTH")value="GREGORIAN_SAKA";return ["GREGORIAN","SAKA","ODIA","GREGORIAN_SAKA","GREGORIAN_ODIA","SAKA_ODIA","ALL"].includes(value)?value:"GREGORIAN";}
 function reminderBasisIncludes(value,calendar){value=String(value||"").toUpperCase();return value==="ALL"||value===calendar||value.split("_").includes(calendar);}
 function reminderBasisLabel(value){value=String(value||"").toUpperCase();return {GREGORIAN:"English calendar",SAKA:"saved legacy calendar",ODIA:"Odia Kohinoor/Panjika",GREGORIAN_SAKA:"English + saved legacy calendar",GREGORIAN_ODIA:"English + Odia Kohinoor/Panjika",SAKA_ODIA:"saved legacy + Odia Kohinoor/Panjika",ALL:"English + Odia Kohinoor/Panjika",ORIGINAL:"Original date"}[value]||"English calendar";}

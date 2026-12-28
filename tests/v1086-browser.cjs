@@ -191,6 +191,12 @@ async function main(){
   await page.locator('#expenseDialog[open] .quick-expense-mode').waitFor();
   assert(!await page.locator('#quickAddDialog').isVisible());
   assert(!await page.locator('#expenseMoreDetails').evaluate(el=>el.open));
+  await page.locator('button[data-quick-expense-scope="project"]').click();
+  assert(await page.locator('#quickExpenseNoProjects').isVisible());
+  assert.deepEqual(await page.locator('#expenseMajorPlan option').evaluateAll(els=>els.map(el=>el.value)),['']);
+  await page.locator('button[data-quick-expense-scope="regular"]').click();
+  assert(!await page.locator('#quickExpenseProjectSlot').isVisible());
+
   assert.equal(await page.locator('#expenseDate').inputValue(),today);
   await page.locator('[data-expense-date-offset="-1"]').click();
   assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
@@ -316,10 +322,10 @@ async function main(){
   run=await setup({width:390,height:844},permissions,'quick-project','MEMBER',true);({page,context,errors}=run);
   await page.locator('#mobileQuickAddButton').click();
   await page.locator('#expenseDialog[open]').waitFor();
-  assert.equal(await page.locator('[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
   assert(!await page.locator('#expenseMajorPlan').isVisible());
   assert(!await page.locator('#expenseMajorPlan').evaluate(el=>el.required));
-  await page.locator('[data-quick-expense-scope="project"]').click();
+  await page.locator('button[data-quick-expense-scope="project"]').click();
   assert(await page.locator('#quickExpenseProjectSlot #expenseMajorPlan').isVisible());
   assert(await page.locator('#expenseMajorPlan').evaluate(el=>el.required));
   assert.deepEqual(await page.locator('#expenseMajorPlan option').evaluateAll(els=>els.map(el=>el.value)),['','P1','P2']);
@@ -352,10 +358,10 @@ async function main(){
   assert.equal(await page.locator('#expenseFromAccount').inputValue(),'Family bank');
   assert.equal(await page.locator('#expenseMajorPlan').inputValue(),'P1');
   assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),'PH1');
-  assert.equal(await page.locator('[data-quick-expense-scope="project"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('button[data-quick-expense-scope="project"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#expenseReason').inputValue(),'');
   assert.equal(await page.locator('#expenseSendTo').inputValue(),'');
-  await page.locator('[data-quick-expense-scope="regular"]').click();
+  await page.locator('button[data-quick-expense-scope="regular"]').click();
   assert.equal(await page.locator('#expenseMajorPlan').inputValue(),'');
   assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),'');
   assert(!await page.locator('#expenseMajorPlan').isVisible());
@@ -372,7 +378,7 @@ async function main(){
   assert.deepEqual(totals,{project:125.5,overall:46550,projectCount:1});
   // Fresh quick entry defaults to regular; no project context leaks from the previous form.
   await page.locator('#mobileQuickAddButton').click();
-  assert.equal(await page.locator('[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
   await page.locator('#expenseDialog .modal-close').click();
   // Existing advanced project fields still appear in the full form.
   await page.locator('#mobileBottomNav [data-view="expenses"]').click();

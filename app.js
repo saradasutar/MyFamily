@@ -903,7 +903,7 @@ function bindPremiumUpgrade() {
   window.addEventListener("storage",event=>{if(event.key===QUICK_ADD_KEY||event.key===null){renderQuickAddControls();renderQuickAddSettings();}});
   $("expenseDate").addEventListener("change",syncQuickExpenseDate);
   all("[data-expense-date-offset]").forEach(button=>button.addEventListener("click",()=>{$("expenseDate").value=quickExpenseDate(Number(button.dataset.expenseDateOffset));syncQuickExpenseDate();}));
-  all("[data-quick-expense-scope]").forEach(button=>button.addEventListener("click",()=>setQuickExpenseScope(button.dataset.quickExpenseScope)));
+  all("button[data-quick-expense-scope]").forEach(button=>button.addEventListener("click",()=>setQuickExpenseScope(button.dataset.quickExpenseScope)));
   all("[data-admin-jump]").forEach(function (button) {
     button.addEventListener("click", function () {
       const target = $(button.dataset.adminJump);
@@ -1027,7 +1027,7 @@ function activeQuickExpenseProject(id) {
   return !!(plan&&String(plan.status||"ACTIVE").toUpperCase()==="ACTIVE");
 }
 function quickExpenseScope() {
-  return $("expenseForm").dataset.quickExpenseScope==="project"?"project":"regular";
+  return $("expenseForm").dataset.quickExpenseDestination==="project"?"project":"regular";
 }
 function syncQuickExpenseProjectFields() {
   const form=$("expenseForm"),plan=$("expenseMajorPlan"),phase=$("expenseMajorPlanPhase");
@@ -1042,8 +1042,8 @@ function setQuickExpenseScope(mode) {
   const form=$("expenseForm");
   if(!form.classList.contains("quick-expense-mode"))return;
   const scope=mode==="project"?"project":"regular";
-  form.dataset.quickExpenseScope=scope;
-  all("[data-quick-expense-scope]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.quickExpenseScope===scope)));
+  form.dataset.quickExpenseDestination=scope;
+  all("button[data-quick-expense-scope]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.quickExpenseScope===scope)));
   $("quickExpenseProjectSlot").classList.toggle("hidden",scope!=="project");
   if(scope==="regular")fillMajorPlanLinkSelects($("expenseMajorPlan"),$("expenseMajorPlanPhase"),"","",false);
   syncQuickExpenseProjectFields();
@@ -1063,7 +1063,7 @@ function setExpenseFormMode(mode) {
   }else{
     $("expenseFullProjectSlot").appendChild($("expensePlanFields"));
     $("quickExpenseProjectSlot").classList.add("hidden");
-    delete form.dataset.quickExpenseScope;
+    delete form.dataset.quickExpenseDestination;
     syncQuickExpenseProjectFields();
   }
   syncQuickExpenseDate();

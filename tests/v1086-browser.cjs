@@ -12,13 +12,14 @@ const server=http.createServer((req,res)=>{
   res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});
   fs.createReadStream(file).pipe(res);
 });
-const permissions=['EXPENSES','INCOME','TARGETS','CALENDAR','DATES','PHOTOS','EXPERIENCES','DIARY'];
+const permissions=['EXPENSES','INCOME','TARGETS','CALENDAR','DATES','PHOTOS','EXPERIENCES','DIARY','STICKY_WRITE'];
 const today='2026-12-21',version='1.0.82';
 function expense(id,date,amount,reason,status='PAID'){
  return {id,date,amount,reason,status,entryType:status==='PAID'?'REGULAR':'PREPLANNED',category:'Food',subcategory:'Groceries',sentTo:'Demo shop',fromAccount:'Demo cash',createdBy:'M1',memberId:'M1',paidByMemberId:'M1',createdAt:date+'T08:00:00Z'};
 }
 function fixture(perms){
- return {backendVersion:version,user:{id:'M1',name:'Demo Member',role:'MEMBER',emailVerified:true,permissions:perms},settings:{familyName:'Demo Family',currency:'INR',monthlyExpenseBudget:5000},members:[{id:'M1',name:'Demo Member'},{id:'M2',name:'Demo Relative'}],expenses:[expense('E1','2026-12-01',100,'Older groceries'),expense('E2',today,200,'Newest groceries'),expense('E3','2026-12-15',800,'Planned purchase','PLANNED'),expense('E4','2026-11-01',50,'Previous month')],income:[{id:'I1',date:today,amount:1000,source:'Private income demo',category:'Salary',receivedBy:'M1',createdBy:'M1',createdAt:today+'T08:00:00Z'}],targets:[{id:'T1',title:'Demo savings',targetAmount:1000,currentAmount:500,ownerId:'ALL'}],recurringExpenses:[{id:'R1',title:'Demo bills',estimatedAmount:90,nextDueDate:'2026-12-25',daysUntil:4,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1',category:'Utilities',subcategory:'Electricity'},{id:'R2',title:'Overdue bills',estimatedAmount:30,nextDueDate:'2026-12-20',daysUntil:-1,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1'}]};
+ const notice=(id,title,body,color,noteType='REMINDER',status='ACTIVE',dueDate='')=>({id,title:'[MFNOTICE1] '+title,body,color,noteType,status,dueDate,createdAt:today+'T08:00:00Z',createdBy:'M1'});
+ return {stickyNotes:[notice('N1','Family gathering','First line\nSecond line','pink'),notice('N2','Important reminder','Bring documents','blue'),notice('N3','Family news','Good news','green'),notice('N4','Private target update','Target-only message','purple','TARGET'),notice('N5','Hidden announcement','Not published','yellow','REMINDER','COMPLETED'),notice('N6','Expired announcement','Do not show','orange','REMINDER','ACTIVE','2026-12-20'),{id:'LEGACY',title:'Old private sticky note',body:'Legacy note body',noteType:'REMINDER',status:'ACTIVE',color:'pink',pinned:true}],backendVersion:version,user:{id:'M1',name:'Demo Member',role:'MEMBER',emailVerified:true,permissions:perms},settings:{familyName:'Demo Family',currency:'INR',monthlyExpenseBudget:5000},members:[{id:'M1',name:'Demo Member'},{id:'M2',name:'Demo Relative'}],expenses:[expense('E1','2026-12-01',100,'Older groceries'),expense('E2',today,200,'Newest groceries'),expense('E3','2026-12-15',800,'Planned purchase','PLANNED'),expense('E4','2026-11-01',50,'Previous month')],income:[{id:'I1',date:today,amount:1000,source:'Private income demo',category:'Salary',receivedBy:'M1',createdBy:'M1',createdAt:today+'T08:00:00Z'}],targets:[{id:'T1',title:'Demo savings',targetAmount:1000,currentAmount:500,ownerId:'ALL'}],recurringExpenses:[{id:'R1',title:'Demo bills',estimatedAmount:90,nextDueDate:'2026-12-25',daysUntil:4,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1',category:'Utilities',subcategory:'Electricity'},{id:'R2',title:'Overdue bills',estimatedAmount:30,nextDueDate:'2026-12-20',daysUntil:-1,active:true,frequency:'MONTHLY',createdBy:'M1',memberId:'M1'}]};
 }
 function assertMoney(value,expected){assert.equal(Number(value.replace(/[^0-9.-]/g,'')),expected,value);}
 async function checkWidth(page,label){
@@ -57,6 +58,9 @@ async function main(){
      if(action==='bootstrap')result=data;
      else if(action==='version')result={version};
      else if(action==='createExpense') {data.expenses.push(expense('SAVED',payload.date,Number(payload.amount),payload.reason));result={message:'Saved'};}
+     else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
+     else if(action==='updateStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else Object.assign(n,payload);}
+     else if(action==='completeStickyNote'||action==='restoreStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else n.status=action==='completeStickyNote'?'COMPLETED':'ACTIVE';}
      else if(['keepAlive','logout','getActivitiesJournalLinks','getActivitiesJournal'].includes(action))result={};
      else {ok=false;result={};}
      const message=JSON.stringify({familyDashboardResponse:true,requestId:id,ok,data:result,error:'Mock action not supported: '+action}).replace(/</g,'\\u003c');
@@ -71,6 +75,38 @@ async function main(){
  }
  try {
   let run=await setup({width:1440,height:900},permissions,'desktop'),{page,context,requests,errors}=run;
+  await page.locator('#familyNoticeboard:not(.hidden)').waitFor();
+  assert.equal(await page.locator('#stickyLauncher,#stickyBoard,#stickyNoteDialog,#stickyPinnedLayer').count(),0);
+  assert.equal(await page.locator('#noticeList .notice-line').count(),4);
+  assert((await page.locator('#noticeList .notice-pink').innerText()).includes('First line\nSecond line'));
+  assert(!await page.locator('#noticeList').getByText('Old private sticky note').count());
+  assert.equal(await page.locator('#noticeHistoryList .notice-line').count(),2);
+  await checkWidth(page,'Desktop notification board');
+  await page.locator('#familyNoticeboard').screenshot({path:path.join(out,'desktop-notifications.png')});
+  await page.locator('#noticeAdd').click();
+  await page.locator('#noticeTitle').fill('Browser test notice');
+  await page.locator('#noticeBody').fill('Line one\nLine two');
+  await page.locator('input[name="noticeColor"][value="green"]').check();
+  assert((await page.locator('#noticePreview').innerText()).includes('Line two'));
+  await page.locator('#noticeForm button[type="submit"]').click();
+  const added=page.locator('#noticeList [data-notice-id="NOTICE_SAVED"]');
+  await added.waitFor({timeout:15000});
+  assert(await added.evaluate(el=>el.classList.contains('notice-green')));
+  await added.getByRole('button',{name:'Edit Browser test notice'}).click();
+  await page.locator('#noticeTitle').fill('Edited notice');
+  await page.locator('#noticeForm button[type="submit"]').click();
+  await added.getByText('Edited notice',{exact:true}).waitFor();
+  await added.getByRole('button',{name:'Hide Edited notice'}).click();
+  await added.waitFor({state:'detached'});
+  await page.locator('#noticeHistory summary').click();
+  const archived=page.locator('#noticeHistoryList [data-notice-id="NOTICE_SAVED"]');
+  await archived.getByRole('button',{name:'Restore'}).click();
+  await added.waitFor();
+  assert.equal(requests.filter(x=>x==='createStickyNote').length,1);
+  assert.equal(requests.filter(x=>x==='updateStickyNote').length,1);
+  assert.equal(requests.filter(x=>x==='completeStickyNote').length,1);
+  assert.equal(requests.filter(x=>x==='restoreStickyNote').length,1);
+  await page.locator('#noticeHistory summary').click();
   assertMoney(await page.locator('#monthIncome').innerText(),1000);
   assertMoney(await page.locator('#monthSpend').innerText(),300);
   assertMoney(await page.locator('#financeNet').innerText(),700);
@@ -144,6 +180,8 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},permissions,'mobile');({page,context,errors}=run);
   await checkWidth(page,'Mobile home');
+  await checkWidth(page,'Mobile notification board');
+  await page.locator('#familyNoticeboard').screenshot({path:path.join(out,'mobile-notifications.png')});
   await page.locator('#menuButton').click();
   await page.locator('#sidebar.open').waitFor();
   await page.waitForFunction(()=>{const r=document.querySelector('#sidebar').getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;},{},{timeout:5000});
@@ -171,6 +209,8 @@ async function main(){
   console.log('PASS mobile responsive layout, compact expansion and card mode');
   await context.close();
   run=await setup({width:390,height:844},['EXPENSES'],'limited');({page,context,errors}=run);
+  assert(!await page.locator('#familyNoticeboard').isVisible());
+  assert.equal(await page.locator('#noticeList').textContent(),'');
   assert(!await page.locator('#financeNetCard').isVisible());
   assert(!await page.locator('.finance-income').isVisible());
   assert(!await page.locator('.finance-target').isVisible());
@@ -187,8 +227,19 @@ async function main(){
   assert.deepEqual(errors,[]);
   await page.evaluate(()=>{clearLocalSession();});
   assert.equal(await page.locator('#familyReportContent').textContent(),'');
+  assert.equal(await page.locator('#noticeList').textContent(),'');
   console.log('PASS limited member home, report, search and logout retain privacy');
   await context.close();
+  run=await setup({width:390,height:844},['EXPENSES','DATES'],'notification-reader');({page,context,errors}=run);
+  assert(await page.locator('#familyNoticeboard').isVisible());
+  assert.equal(await page.locator('#noticeList .notice-line').count(),3);
+  assert(!await page.locator('#noticeAdd').isVisible());
+  assert.equal(await page.locator('#noticeList .notice-actions').count(),0);
+  assert.equal(await page.locator('#noticeHistoryList').textContent(),'');
+  assert(!(await page.locator('#noticeList').textContent()).includes('Target-only message'));
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS notification publish, edit, hide, restore, colour, multiline, legacy-data isolation and user permissions');
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

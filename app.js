@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.1.00";
+const FRONTEND_VERSION = "1.1.01";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -915,6 +915,129 @@ function quickExpenseDate(offset) {
 function syncQuickExpenseDate() {
   all("[data-expense-date-offset]").forEach(el=>el.setAttribute("aria-pressed",String($("expenseDate").value===quickExpenseDate(Number(el.dataset.expenseDateOffset)))));
 }
+// MyFamily quick entry: visual shortcuts are synced to the original validated fields.
+function quickCategoryAppearance(name,index) {
+  const key=String(name).toLowerCase(), matched=[
+    [/food|grocer|dining|meal/, "🍴","amber"],
+    [/home|house|repair|construct/, "⌂","purple"],
+    [/transport|travel|vehicle|fuel/, "🚗","blue"],
+    [/health|medical|medicine/, "✚","rose"],
+    [/education|school|study/, "▤","blue"],
+    [/utilit|electric|water|bill/, "⚡","amber"],
+    [/shopping|clothing/, "▣","rose"],
+    [/invest|saving|insurance/, "₹","teal"],
+    [/entertain|leisure|gift/, "✦","purple"]
+  ].find(item=>item[0].test(key));
+  return matched?{icon:matched[1],tone:matched[2]}:{icon:"•",tone:["teal","purple","blue","amber","rose"][index%5]};
+}
+function syncQuickExpenseStrip(stripId,selectId,kind) {
+  const strip=$(stripId),select=$(selectId);
+  if(!strip||!select)return;
+  const choices=Array.from(select.options).filter(option=>!option.disabled&&option.value&&(kind!=="reason"||option.value.toLowerCase()!=="general"));
+  const signature=JSON.stringify(choices.map(option=>[option.value,option.textContent]));
+  if(strip.dataset.signature!==signature){
+    strip.replaceChildren();
+    choices.forEach((option,index)=>{
+      const button=document.createElement("button");
+      button.type="button";button.dataset.choice=option.value;
+      if(kind==="category"){
+        const appearance=quickCategoryAppearance(option.textContent,index);
+        button.dataset.tone=appearance.tone;
+        const icon=document.createElement("span");icon.className="quick-choice-icon";icon.setAttribute("aria-hidden","true");icon.textContent=appearance.icon;button.append(icon);
+      }else if(kind==="member"){
+        button.dataset.tone=["teal","purple","blue","amber","rose"][index%5];
+        const icon=document.createElement("span");icon.className="quick-member-initial";icon.setAttribute("aria-hidden","true");icon.textContent=option.value==="ALL"?"◇":Array.from(option.textContent.trim())[0]?.toUpperCase()||"•";button.append(icon);
+      }
+      const label=document.createElement("span");label.textContent=option.textContent;button.append(label);
+      strip.append(button);
+    });
+    strip.dataset.signature=signature;
+  }
+  all("button[data-choice]",strip).forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.choice===select.value)));
+  strip.classList.toggle("hidden",!choices.length);
+}
+function syncQuickExpenseChoices() {
+  if(!$("expenseForm").classList.contains("quick-expense-mode"))return;
+  syncQuickExpenseStrip("expenseCategoryChips","expenseCategory","category");
+  syncQuickExpenseStrip("expenseMemberChips","expenseMember","member");
+  syncQuickExpenseStrip("expenseReasonChips","expenseSubcategory","reason");
+  $("expenseQuickPayer").classList.toggle("hidden",!expenseSharingEnabled());
+  if(expenseSharingEnabled()){
+    syncQuickExpenseStrip("expensePayerChips","expensePaidByMember","member");
+    $("expenseSharingShortcut").textContent=$("expenseSplitMethod").value==="PERSONAL"?"No split · Sharing ›":"Split expense · Sharing ›";
+  }
+}
+function bindQuickExpenseChoices() {
+  [["expenseCategoryChips","expenseCategory"],["expenseMemberChips","expenseMember"],["expensePayerChips","expensePaidByMember"],["expenseReasonChips","expenseSubcategory"]].forEach(([stripId,selectId])=>{
+    $(stripId).addEventListener("click",event=>{
+      const button=event.target.closest("button[data-choice]");
+      const select=$(selectId);
+      if(!button||!Array.from(select.options).some(option=>option.value===button.dataset.choice&&!option.disabled))return;
+      if(selectId==="expensePaidByMember"&&!expenseSharingEnabled())return;
+      select.value=button.dataset.choice;
+      select.dispatchEvent(new Event("change",{bubbles:true}));
+      if(selectId==="expenseSubcategory"){
+        const reason=$("expenseReason");
+        if(!reason.value.trim()||reason.value===reason.dataset.suggestion){
+          reason.value=button.textContent.trim();reason.dataset.suggestion=reason.value;
+        }
+      }
+      syncQuickExpenseChoices();
+    });
+  });
+  ["expenseCategory","expenseMember","expenseSubcategory","expensePaidByMember","expenseSplitMethod"].forEach(id=>$(id).addEventListener("change",syncQuickExpenseChoices));
+  $("expenseSharingShortcut").addEventListener("click",()=>{
+    $("expenseMoreDetails").open=true;
+    $("expenseSharingFieldset").scrollIntoView({block:"nearest",behavior:"auto"});
+    $("expenseSplitMethod").focus({preventScroll:true});
+  });
+  $("expenseCalculatorToggle").addEventListener("click",()=>{
+    const opening=$("expenseCalculator").classList.contains("hidden");
+    if(opening){$("expenseCalculation").value=$("expenseAmount").value;updateQuickCalculation();}
+    setQuickCalculatorOpen(opening);
+  });
+  $("expenseCalculation").addEventListener("input",updateQuickCalculation);
+  $("expenseCalculation").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();applyQuickCalculation();}});
+  all("[data-calc-key]").forEach(button=>button.addEventListener("click",()=>{
+    const input=$("expenseCalculation"),key=button.dataset.calcKey;
+    input.value=key==="back"?input.value.slice(0,-1):(input.value+key).slice(0,80);
+    updateQuickCalculation();
+  }));
+  $("expenseCalculatorClear").addEventListener("click",()=>{$("expenseCalculation").value="";updateQuickCalculation();});
+  $("expenseCalculatorApply").addEventListener("click",applyQuickCalculation);
+}
+function quickCalculateAmount(expression) {
+  const source=String(expression||"").replace(/×/g,"*").replace(/÷/g,"/").replace(/−/g,"-").replace(/\s+/g,"");
+  if(!source||source.length>80)return null;
+  const tokens=source.match(/(?:\d+(?:\.\d*)?|\.\d+)|[()+*/-]/g)||[];
+  if(tokens.join("")!==source)return null;
+  let i=0;
+  function atom(){
+    const token=tokens[i++];
+    if(token==="("){const value=sum();if(tokens[i++]!==")")throw Error("Missing parenthesis");return value;}
+    if(token==="+"||token==="-")return (token==="-"?-1:1)*atom();
+    if(!token||! /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(token))throw Error("Invalid number");
+    return Number(token);
+  }
+  function product(){let value=atom();while(tokens[i]==="*"||tokens[i]==="/"){const op=tokens[i++],rhs=atom();value=op==="*"?value*rhs:value/rhs;}return value;}
+  function sum(){let value=product();while(tokens[i]==="+"||tokens[i]==="-"){const op=tokens[i++],rhs=product();value=op==="+"?value+rhs:value-rhs;}return value;}
+  try{const value=sum(),rounded=Math.round((value+Number.EPSILON)*100)/100;return i===tokens.length&&Number.isFinite(rounded)&&rounded>0&&Number.isSafeInteger(Math.round(rounded*100))?rounded:null;}catch(_){return null;}
+}
+function updateQuickCalculation() {
+  const input=$("expenseCalculation"),result=quickCalculateAmount(input.value);
+  $("expenseCalculationResult").textContent=result===null?(input.value?"Enter a valid positive calculation.":"Enter amounts or use the keypad."):"Total: "+money(result);
+  $("expenseCalculatorApply").disabled=result===null;
+}
+function setQuickCalculatorOpen(open) {
+  $("expenseCalculator").classList.toggle("hidden",!open);
+  $("expenseCalculatorToggle").setAttribute("aria-expanded",String(open));
+}
+function applyQuickCalculation() {
+  const result=quickCalculateAmount($("expenseCalculation").value);
+  if(result===null)return;
+  const amount=$("expenseAmount");amount.value=result.toFixed(2);amount.dispatchEvent(new Event("input",{bubbles:true}));
+  setQuickCalculatorOpen(false);amount.focus({preventScroll:true});
+}
 function bindPremiumUpgrade() {
   $("mobileQuickAddButton").addEventListener("click",openQuickAdd);
   all("[data-quick-add]").forEach(button=>button.addEventListener("click",()=>activateQuickAdd(button.dataset.quickAdd)));
@@ -989,11 +1112,12 @@ function bindDialogs() {
   $("recurringNotifyEveryone").addEventListener("change", function () { $("recurringRecipientChecks").classList.toggle("hidden", $("recurringNotifyEveryone").checked); });
   $("photoFile").addEventListener("change", previewPhoto);
   $("expenseEntryType").addEventListener("change", syncExpenseEntryType);
-  $("expenseCategory").addEventListener("change", function () { populateSubcategoryOptions("expenseCategory", "expenseSubcategory", "expenseSubcategoryOptions", true); });
+  $("expenseCategory").addEventListener("change", function () { populateSubcategoryOptions("expenseCategory", "expenseSubcategory", "expenseSubcategoryOptions", true); const reason=$("expenseReason"); if(reason.dataset.suggestion&&reason.value===reason.dataset.suggestion)reason.value=""; delete reason.dataset.suggestion; syncQuickExpenseChoices(); });
   $("expenseSplitMethod").addEventListener("change", syncExpenseSharingFields);
   $("expensePaidByMember").addEventListener("change", syncExpenseSharingFields);
   $("expenseMember").addEventListener("change", syncExpenseSharingFields);
   $("expenseAmount").addEventListener("input", updateExpenseShareTotal);
+  bindQuickExpenseChoices();
   $("expenseShareMembers").addEventListener("change", syncExpenseSharingFields);
   $("recurringExpenseCategory").addEventListener("change", function () { populateSubcategoryOptions("recurringExpenseCategory", "recurringExpenseSubcategory", "recurringExpenseSubcategoryOptions", true); });
   $("recurringExpenseFrequency").addEventListener("change", syncRecurringFrequency);
@@ -1096,6 +1220,10 @@ function setExpenseFormMode(mode) {
   }
   syncQuickExpenseDate();
   details.open=!quick;
+  setQuickCalculatorOpen(false);
+  $("expenseCalculation").value="";
+  delete $("expenseReason").dataset.suggestion;
+  if(quick)syncQuickExpenseChoices();
   if(quick&&!$("expenseId").value&&!$("expenseRecurringId").value&&!$("expenseMarkPaidId").value)$("expenseDialogTitle").textContent="Add expense";
 }
 

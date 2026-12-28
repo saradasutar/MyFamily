@@ -203,7 +203,22 @@ async function main(){
   assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
   await page.locator('[data-expense-date-offset="0"]').click();
   assert.equal(await page.locator('#expenseDate').inputValue(),today);
-  await page.locator('#expenseAmount').fill('75.50');
+  assert(!await page.locator('#expenseQuickPayer').isVisible(),'No payer shortcuts when sharing disabled');
+  await page.locator('#expenseCalculatorToggle').click();
+  await page.locator('#expenseCalculation').fill('50+25.50');
+  await page.locator('#expenseCalculatorApply').click();
+  assert.equal(Number(await page.locator('#expenseAmount').inputValue()),75.50);
+  assert(!await page.locator('#expenseCalculator').isVisible());
+  await page.locator('#expenseCategoryChips [data-choice="Food"]').click();
+  assert.equal(await page.locator('#expenseCategory').inputValue(),'Food');
+  await page.locator('#expenseReasonChips [data-choice="Groceries"]').click();
+  assert.equal(await page.locator('#expenseReason').inputValue(),'Groceries');
+  assert.equal(await page.locator('#expenseSubcategory').inputValue(),'Groceries');
+  await page.locator('#expenseReason').fill('Manual detail');
+  await page.locator('#expenseReasonChips [data-choice="Vegetables"]').click();
+  assert.equal(await page.locator('#expenseReason').inputValue(),'Manual detail','Do not overwrite a typed reason');
+  await page.locator('#expenseMemberChips [data-choice="ALL"]').click();
+  assert.equal(await page.locator('#expenseMember').inputValue(),'ALL');
   await page.locator('#expenseSendTo').fill('Demo shop');
   await page.locator('#expenseFromAccount').fill('Cash');
   await page.locator('#expenseReason').fill('Quick expense fixture');
@@ -321,8 +336,14 @@ async function main(){
   console.log('PASS quick add default, administrator selections, persistence, permission gating, one-tap date and repeat-save flow');
   // Project and regular quick entries use the same single server record and original reporting paths.
   run=await setup({width:390,height:844},permissions,'quick-project','MEMBER',true);({page,context,errors}=run);
+  run.data.settings.expenseSettlementEnabled=true;
+  await page.evaluate(()=>{state.data.settings.expenseSettlementEnabled=true;});
   await page.locator('#mobileQuickAddButton').click();
   await page.locator('#expenseDialog[open]').waitFor();
+  await page.locator('#expensePayerChips [data-choice="M2"]').click();
+  assert.equal(await page.locator('#expensePaidByMember').inputValue(),'M2');
+  assert.equal(await page.locator('#expenseMember').inputValue(),'M1','Payer must not replace beneficiary');
+  assert.equal(await page.locator('#expenseSplitMethod').inputValue(),'PERSONAL');
   assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
   assert(!await page.locator('#expenseMajorPlan').isVisible());
   assert(!await page.locator('#expenseMajorPlan').evaluate(el=>el.required));
@@ -353,6 +374,7 @@ async function main(){
   await page.waitForFunction(()=>document.getElementById('expenseDialog').open&&!document.getElementById('expenseAmount').value&&!document.getElementById('expenseForm').dataset.saving);
   assert.equal(run.expenseWrites.length,1);
   const first=run.expenseWrites[0];
+  assert.equal(first.paidByMemberId,'M2');assert.equal(first.memberId,'M1');assert.equal(first.splitMethod,'PERSONAL');
   assert.equal(first.majorPlanId,'P1');assert.equal(first.majorPlanPhaseId,'PH1');assert.equal(first.entryType,'REGULAR');
   assert.equal(first.date,'2026-12-20');assert.equal(first.fromAccount,'Family bank');
   assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');

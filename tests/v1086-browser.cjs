@@ -196,6 +196,7 @@ async function main(){
   assert.deepEqual(await page.locator('#expenseMajorPlan option').evaluateAll(els=>els.map(el=>el.value)),['']);
   await page.locator('button[data-quick-expense-scope="regular"]').click();
   assert(!await page.locator('#quickExpenseProjectSlot').isVisible());
+  assert(await page.locator('#expenseDialog').isVisible(),'Switching back to regular must not close the sheet');
 
   assert.equal(await page.locator('#expenseDate').inputValue(),today);
   await page.locator('[data-expense-date-offset="-1"]').click();

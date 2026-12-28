@@ -949,6 +949,9 @@ function bindDialogs() {
       if (!button.hasAttribute("aria-label")) button.setAttribute("aria-label", "Close dialog");
     });
     dialog.addEventListener("click", function (event) {
+      // A compact sheet can resize after a child click (e.g. collapsing a project).
+      // Only a click targeting the backdrop itself may dismiss the dialog.
+      if(event.target!==dialog)return;
       const box = dialog.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
     });

@@ -44,7 +44,7 @@ async function main(){
    if(withProjects){data.majorPlans=[{id:"P1",name:"House construction",status:"ACTIVE",proposedAmount:10000},{id:"P2",name:"Renovation",status:"ACTIVE",proposedAmount:3000},{id:"P3",name:"Archived project",status:"ARCHIVED",proposedAmount:1000}];data.majorPlanPhases=[{id:"PH1",majorPlanId:"P1",name:"Materials",active:true,sortOrder:1},{id:"PH2",majorPlanId:"P1",name:"Archived phase",active:false,sortOrder:2},{id:"PH3",majorPlanId:"P2",name:"Painting",active:true,sortOrder:1}];}
    data.user.role=role;
    data.targets=[{id:"T1",title:"Bhubaneswar home completion",category:"Home",targetAmount:700000,currentAmount:0,ownerId:"M1",dueDate:"2027-12-31",createdBy:"M1",updatedAt:"2026-12-20T08:00:00Z"},{id:"T2",title:"Village home completion",category:"Home",targetAmount:50000,currentAmount:250000,ownerId:"M2",dueDate:"2027-03-31",createdBy:"M2",updatedAt:"2026-12-20T08:00:00Z"}];
-   if(withTargetSync)data.targetPlanningVersion=1;
+   if(withTargetSync)data.targetPlanningVersion=2;
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
@@ -96,8 +96,12 @@ async function main(){
   await card.locator('[data-action="edit-target"]').click();
   assert(await page.locator('#targetTitle').isDisabled());
   await page.locator('#targetTemplate').click();
-  assert.equal(await page.locator('.target-phase-editor-row').count(),3);
+  assert.equal(await page.locator('.target-phase-editor-row').count(),5);
   await page.locator('.target-phase-name').first().fill('Budget approval');
+  await page.locator('.target-phase-budget').first().fill("20000");
+  await page.locator('.target-phase-start').first().fill("2027-01-01");
+  await page.locator('.target-phase-description').first().fill("Get two quotes");
+  assert((await page.locator('#targetPhaseBudgetSummary').innerText()).includes("₹20,000.00"));
   await page.locator('.target-phase-state').first().selectOption('COMPLETED');
   await page.locator('#targetPlanStatus').selectOption('COMPLETED');
   await page.locator('#targetSaveButton').click();
@@ -106,16 +110,17 @@ async function main(){
   await page.locator('.target-phase-date').first().fill('2027-01-05');
   await page.locator('[data-phase-move="1"][data-phase-index="0"]').click();
   assert.equal(await page.locator('.target-phase-name').nth(1).inputValue(),'Budget approval');
+  assert.equal(await page.locator('.target-phase-budget').nth(1).inputValue(),'20000');
   await page.screenshot({path:path.join(out,"mobile-target-edit.png"),fullPage:true});
   await page.locator('#targetSaveButton').click();
   await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
-  assert((await card.innerText()).includes("1 of 3 phases complete"));
+  assert((await card.innerText()).includes("1 of 5 phases complete"));
   assert((await card.innerText()).includes("Device-only plan"));
   assert(!run.requests.includes("updateTargetPlan"));
   await page.reload();
   await page.locator('#appShell:not(.hidden)').waitFor();
   await page.evaluate(()=>goTo("targets"));
-  assert((await card.innerText()).includes("1 of 3 phases complete"));
+  assert((await card.innerText()).includes("1 of 5 phases complete"));
   await page.locator('#targetStatusFilter').selectOption("funded");
   assert.equal(await page.locator('#targetGrid .target-card').count(),1);
   await page.locator('#targetStatusFilter').selectOption("completed");
@@ -139,14 +144,32 @@ async function main(){
   await page.locator('#targetTitle').fill("Village renovation");
   await page.locator('#targetAmount').fill("300000");
   await page.locator('#targetTemplate').click();
-  for(const input of await page.locator('.target-phase-state').all())await input.selectOption("COMPLETED");
+  await page.locator('.target-phase-budget').first().fill("150000");
+  await page.locator('.target-phase-progress').first().fill("50");
+  assert.equal(await page.locator('.target-phase-state').first().inputValue(),"IN_PROGRESS");
+  await page.locator('.target-phase-start').first().fill("2027-01-10");
+  await page.locator('.target-phase-date').first().fill("2027-01-05");
+  await page.locator('#targetSaveButton').click();
+  assert(await page.locator('#targetDialog').isVisible(),"Start after due date must be rejected.");
+  await page.locator('.target-phase-date').first().fill("2027-02-05");
+  await page.locator('.target-phase-description').first().fill("Record bills, approvals and final inspection.");
+  await page.screenshot({path:path.join(out,"desktop-target-detail-planning.png"),fullPage:true});
+  for(const row of await page.locator('.target-phase-editor-row').all()){
+    if(!(await row.evaluate(el=>el.open)))await row.locator('summary').click();
+    await row.locator('.target-phase-state').selectOption("COMPLETED");
+  }
   await page.locator('#targetPlanStatus').selectOption("COMPLETED");
   await page.locator('#targetSaveButton').click();
   await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
   await page.waitForFunction(()=>document.querySelector('[data-target-id="T2"]').innerText.includes("Village renovation"));
   assert.equal(run.data.targets[1].currentAmount,250000);
   assert.equal(run.data.targets[1].targetAmount,300000);
-  assert.equal(JSON.parse(run.data.targets[1].planJson).status,"COMPLETED");
+  let savedPlan=JSON.parse(run.data.targets[1].planJson);
+  assert.equal(savedPlan.status,"COMPLETED");
+  assert.equal(savedPlan.version,2);assert.equal(savedPlan.phases[0].budget,150000);assert.equal(savedPlan.phases[0].progress,100);assert.equal(savedPlan.phases[0].startDate,"2027-01-10");assert.equal(savedPlan.phases[0].details,"Record bills, approvals and final inspection.");
+  await page.locator('[data-target-id="T2"] [data-action="plan-target"]').click();
+  assert.equal(await page.locator('.target-phase-budget').first().inputValue(),"150000");
+  await page.locator('#targetDialog [data-close]').first().click();
   assert((await page.locator('[data-target-id="T2"]').innerText()).includes("₹50,000.00 still needed"));
   await checkWidth(page,"Desktop targets");
   await page.screenshot({path:path.join(out,"desktop-targets.png"),fullPage:true});

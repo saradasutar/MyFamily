@@ -2791,3 +2791,23 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .work-history li strong,.work-history li small{display:block;overflow-wrap:anywhere}
 .work-history li small{font-size:.64rem;font-weight:400;color:#687872}
 .work-history li>span{text-align:right;white-space:nowrap;font-weight:700;font-size:.68rem}
+
+/* v1.0.99 – a single financial workspace for historical spending */
+.earlier-overview{border:1px solid #dcd8ed;background:linear-gradient(150deg,#f7f5ff,#fff 70%);border-radius:18px;padding:14px;display:grid;gap:11px;margin:10px 0}
+.earlier-overview-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.earlier-overview-head>strong{font-size:1.04rem;color:#28233d}
+.earlier-metrics,.earlier-combined,.earlier-row-money{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.earlier-metric,.earlier-combined>div,.earlier-editor-summary>div:not(.earlier-track){border-radius:12px;padding:10px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.earlier-metric small,.earlier-combined small,.earlier-editor-summary small{font-size:.76rem;line-height:1.3;color:#57546c}
+.earlier-metric strong,.earlier-combined strong,.earlier-editor-summary strong{font-size:clamp(.96rem,3.7vw,1.2rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.earlier-purple{background:#ece6fb;color:#4b3694}.earlier-teal{background:#dcf5ed;color:#0d695f}.earlier-amber{background:#fff0d4;color:#88570c}.earlier-neutral{background:#ededf2;color:#49485c}
+.earlier-combined{border-top:1px solid #e1ddeb;padding-top:5px}.earlier-combined>div{background:#f5f7f9}.earlier-negative{color:#b52f43!important}
+.earlier-track{height:8px;background:#e5e1ef;overflow:hidden;border-radius:999px}.earlier-track i{display:block;height:100%;background:linear-gradient(90deg,#5143b4,#0d9a88);border-radius:999px;transition:width .2s}
+.earlier-call,.earlier-add{width:100%;min-height:44px}.earlier-note{font-size:.82rem;line-height:1.45;color:var(--muted,#656376);margin:0}
+.earlier-history ul{padding:0;list-style:none;margin:8px 0}.earlier-history li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #e7e4ed;font-size:.82rem}.earlier-history summary{cursor:pointer;font-weight:650;color:#5143a3}
+.earlier-dialog{width:min(740px,100%)}.earlier-dialog form{display:flex;flex-direction:column;gap:14px}.earlier-recorded{background:linear-gradient(125deg,#4e3da1,#7761c6);color:white;border-radius:16px;padding:14px;display:grid;gap:6px}.earlier-recorded strong{font-size:1.7rem}.earlier-recorded span{font-size:.8rem;line-height:1.5;color:#fff}
+.earlier-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}.earlier-entry button{white-space:normal;max-width:136px}
+.earlier-editor-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:#f5f9f8;border:1px solid #d9e9e5;border-radius:14px;padding:9px}.earlier-editor-summary>div:not(.earlier-track){background:#e4f2ee;color:#176658}.earlier-editor-summary>div:nth-child(2){background:#fff1d7;color:#88570c}.earlier-editor-summary>div:nth-child(3),.earlier-editor-summary>.earlier-track{grid-column:1/-1}.earlier-editor-summary>div:nth-child(3){background:#f0f0f4;color:#55526a}
+.earlier-row-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}.earlier-row-toolbar h4{margin:0}.earlier-row-toolbar button{font-size:.85rem}
+#earlierSpendRows{display:grid;gap:10px}.earlier-row{background:#f8faf9;border:1px solid #d8e5e2;border-radius:14px;padding:12px;display:grid;gap:8px}.earlier-row-heading{display:flex;justify-content:space-between;align-items:center}.earlier-row-status{font-size:.74rem;border-radius:100px;padding:4px 9px;font-weight:700}.earlier-row input,.earlier-row textarea{min-width:0;width:100%;font-size:1rem}.earlier-row label{font-size:.8rem}.earlier-row textarea{resize:vertical}.earlier-confirm{display:flex!important;align-items:flex-start;gap:9px;background:#e9f6f2;border:1px solid #b8e3d5;border-radius:12px;padding:12px;font-size:.84rem;line-height:1.45;color:#155c52}.earlier-confirm input{flex:0 0 auto;width:20px;height:20px;margin:0}
+@media(max-width:560px){.earlier-overview{padding:11px}.earlier-metric{padding:9px}.earlier-dialog .modal-actions{gap:8px}.earlier-dialog .modal-actions button{font-size:.95rem;padding:10px}.earlier-dialog .modal-head h3{font-size:1.15rem}.earlier-entry button{max-width:115px;font-size:.8rem}.earlier-row-money{gap:7px}}

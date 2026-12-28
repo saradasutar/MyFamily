@@ -2,12 +2,13 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.98";
+const FRONTEND_VERSION = "1.0.99";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
-const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
+const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
+const SESSION_ACTIVITY_KEY = "familyDashboardLastActivity";
 const LEGACY_IDLE_TIMEOUT_MINUTES = 5;
-const ALLOWED_IDLE_TIMEOUT_MINUTES = [5, 15, 30, 60, 120];
+const ALLOWED_IDLE_TIMEOUT_MINUTES = [1440];
 const KEEP_ALIVE_INTERVAL_MS = 2 * 60 * 1000;
 const EXPENSE_COLUMN_WIDTHS_KEY = "familyDashboardExpenseColumnWidthsV5";
 const LAST_EXPENSE_ACCOUNT_KEY = "familyDashboardLastExpenseAccount";
@@ -145,19 +146,18 @@ function adjustableIdleTimeoutSupported() {
 function mobileLogin() {
   return typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
 }
+function sessionActivityAt() {
+  return Number(sessionStorage.getItem(SESSION_ACTIVITY_KEY)) || 0;
+}
 function checkMobileExpiry() {
-  if (!mobileLogin() || !state.token || !state.data || !state.mobileDeadline || Date.now() < state.mobileDeadline) return false;
+  if (!state.token) return false;
+  const last=sessionActivityAt();
+  if (!last || Date.now()-last<idleTimeoutMinutes()*60000) return false;
   endSession("Signed out after 24 hours of inactivity.", true);
   return true;
 }
-function idleTimeoutMinutes() {
-  return mobileLogin() ? 1440 : desktopIdleTimeoutMinutes();
-}
-function desktopIdleTimeoutMinutes() {
-  const configured = Number(state.data && state.data.settings && state.data.settings.sessionIdleMinutes);
-  if (ALLOWED_IDLE_TIMEOUT_MINUTES.includes(configured)) return configured;
-  return adjustableIdleTimeoutSupported() ? DEFAULT_IDLE_TIMEOUT_MINUTES : LEGACY_IDLE_TIMEOUT_MINUTES;
-}
+function idleTimeoutMinutes() { return DEFAULT_IDLE_TIMEOUT_MINUTES; }
+function desktopIdleTimeoutMinutes() { return DEFAULT_IDLE_TIMEOUT_MINUTES; }
 function idleTimeoutLabel(minutes) {
   const value = Number(minutes) || DEFAULT_IDLE_TIMEOUT_MINUTES;
   if (value === 1440) return "24 hours";
@@ -571,6 +571,7 @@ function renderVersionLabels() {
 }
 
 async function restoreSession() {
+  if (checkMobileExpiry()) return;
   showLoading("Opening your family dashboard…");
   const token = state.token;
   try {
@@ -614,18 +615,19 @@ function bindSessionSafety() {
   window.addEventListener("pagehide", leaveDashboard);
   window.addEventListener("beforeunload", leaveDashboard);
   window.addEventListener("pageshow", function (event) {
-    if (!event.persisted || checkMobileExpiry()) return;
+    if (checkMobileExpiry() || !event.persisted) return;
     if (!state.token) { showLogin(); return; }
     resetIdleTimer();
     startDashboardClock();
   });
 }
 
-function recordActivity() {
+function recordActivity(event) {
+  if (event && event.isTrusted === false) return;
   if (checkMobileExpiry()) return;
   if (!state.token || !state.data) return;
   const now = Date.now();
-  if (now - state.lastActivityResetAt >= 1000) { state.lastActivityResetAt = now; state.mobileDeadline = 0; resetIdleTimer(); }
+  if (now - state.lastActivityResetAt >= 1000) { state.lastActivityResetAt = now; sessionStorage.setItem(SESSION_ACTIVITY_KEY,String(now)); resetIdleTimer(); }
   if (now - state.lastKeepAliveAt >= KEEP_ALIVE_INTERVAL_MS) {
     state.lastKeepAliveAt = now;
     api("keepAlive", {}).catch(handleSessionError);
@@ -635,18 +637,17 @@ function recordActivity() {
 function resetIdleTimer() {
   stopIdleTimer();
   if (!state.token || !state.data) return;
-  const minutes = idleTimeoutMinutes();
-  if (mobileLogin()) {
-    if (!state.mobileDeadline) state.mobileDeadline = Date.now() + minutes * 60000;
-    state.idleTimer = setTimeout(checkMobileExpiry, Math.max(0, state.mobileDeadline - Date.now()));
-    return;
-  }
-  state.idleTimer = setTimeout(function () { endSession("Signed out after " + idleTimeoutLabel(minutes) + " of inactivity.", true); }, minutes * 60 * 1000);
+  if (!sessionActivityAt()) sessionStorage.setItem(SESSION_ACTIVITY_KEY,String(Date.now()));
+  const remaining=idleTimeoutMinutes()*60000-(Date.now()-sessionActivityAt());
+  if (remaining<=0) {checkMobileExpiry();return;}
+  state.idleTimer=setTimeout(function(){if(!checkMobileExpiry())resetIdleTimer();},remaining);
 }
-
 function stopIdleTimer() { if (state.idleTimer) clearTimeout(state.idleTimer); state.idleTimer = null; }
 
 function clearLocalSession() {
+  all("dialog[open]").forEach(dialog=>dialog.close());
+  state.earlierSpending=null;
+  state.quickTargetPhase=null;
   state.mobileDeadline = 0;
   stopIdleTimer();
   state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
@@ -655,6 +656,7 @@ function clearLocalSession() {
   refreshPromise = null; state.lastKeepAliveAt = 0;
   state.lastActivityResetAt = 0;
   sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  sessionStorage.removeItem(SESSION_ACTIVITY_KEY);
   localStorage.removeItem(SESSION_TOKEN_KEY);
 }
 
@@ -1472,6 +1474,13 @@ function bindForms() {
   ["targetStatusFilter","targetSort","targetWorkFilter"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
   $("targetSearch").addEventListener("input",renderTargets);
   $("phaseQuickForm").addEventListener("submit",saveQuickPhase);
+  $("earlierSpendForm").addEventListener("submit",saveEarlierSpending);
+  $("earlierSpendForm").addEventListener("input",renderEarlierSpendSummary);
+  $("earlierSpendForm").addEventListener("change",renderEarlierSpendSummary);
+  $("earlierSpendAdd").addEventListener("click",function(){appendEarlierSpendRow({title:"",status:"PLANNED",progress:0,budget:0,details:""});renderEarlierSpendSummary();});
+  $("earlierSpendTemplate").addEventListener("click",function(){const draft=state.earlierSpending;if(!draft||$("earlierSpendRows").children.length)return;(draft.item.category==="Home"?["Foundation & masonry","Roofing","Flooring & tiles","Electrical","Plumbing","Doors & windows","Painting & finishing"].map(title=>({title,status:"PLANNED",budget:0,progress:0,details:""})):targetPhaseTemplate(draft.item.category)).forEach(appendEarlierSpendRow);renderEarlierSpendSummary();});
+  $("earlierSpendRows").addEventListener("click",function(e){const b=e.target.closest("[data-remove-earlier]");if(b){b.closest(".earlier-row").remove();renderEarlierSpendSummary();}});
+  $("earlierSpendAll").addEventListener("click",function(){$("earlierSpendTotal").value=state.earlierSpending.recorded;renderEarlierSpendSummary();});
   $("phaseQuickStatus").addEventListener("click",function(event){const b=event.target.closest("[data-quick-status]");if(!b)return;const status=b.dataset.quickStatus; $("phaseQuickAuto").checked=false; $("phaseQuickState").value=status;const input=$("phaseQuickPercent");if(status==="PLANNED")input.value=0;else if(status==="COMPLETED")input.value=100;else if(Number(input.value)===100)input.value=0;renderQuickPhasePreview();});
   $("phaseQuickPercent").addEventListener("input",function(){const p=Number($("phaseQuickPercent").value);if(Number.isInteger(p)&&p>=0&&p<=100)$("phaseQuickState").value=p===100?"COMPLETED":p===0&&$("phaseQuickState").value==="PLANNED"?"PLANNED":"IN_PROGRESS";renderQuickPhasePreview();});
   $("phaseQuickAuto").addEventListener("change",renderQuickPhasePreview);
@@ -1677,7 +1686,9 @@ function bindActions() {
     if (action === "add-target-subproject") {editTarget(id,true);if($("targetDialog").open&&$("targetEditId").value===id)$("targetAddPhase").click();}
     if (action === "edit-target") editTarget(id);
     if (action === "link-target-project") {editTarget(id);$("targetProjectSelect").focus();}
+    if (action === "allocate-earlier") openEarlierSpending(id);
     if (action === "record-work"){
+      if(targetAllocationSupported()){openEarlierSpending(id);return;}
       editTarget(id,true);
       if($("targetDialog").open&&$("targetEditId").value===id&&!targetEditorPhases().length){
         renderTargetPhaseEditor([{title:"",status:"PLANNED",details:""}]);
@@ -1917,6 +1928,7 @@ function completeLogin(result, identifier) {
   state.data = normalizeBootstrapData(result.bootstrap);
   noteDataSync();
   sessionStorage.setItem(SESSION_TOKEN_KEY, state.token);
+  sessionStorage.setItem(SESSION_ACTIVITY_KEY,String(Date.now()));
   localStorage.removeItem(SESSION_TOKEN_KEY);
   state.lastKeepAliveAt = Date.now();
   state.otpIdentifier = "";
@@ -2212,7 +2224,7 @@ async function saveTarget(event) {
   const id=$("targetEditId").value;
   if(!id&&!targetCreatePlansSynced()){await mutate("createTarget",payload,"Target created. Open Work plan to add phases.","targetDialog");return;}
   const item=id?state.data.targets.find(function(x){return x.id===id;}):null;if(id&&(!item||!mayDelete(item)))return;
-  const raw={version:targetMonitoringSupported()?5:targetSubprojectsSupported()?4:targetProjectLinksSupported()?3:2,status:$("targetPlanStatus").value,phases:targetEditorPhases(),...(targetProjectLinksSupported()?{projectId:$("targetProjectSelect").value}:{})};
+  const raw={version:targetAllocationSupported()?6:targetMonitoringSupported()?5:targetSubprojectsSupported()?4:targetProjectLinksSupported()?3:2,status:$("targetPlanStatus").value,phases:targetEditorPhases(),...(targetProjectLinksSupported()?{projectId:$("targetProjectSelect").value}:{})};
   if(raw.projectId){const ids=raw.phases.map(p=>p.projectPhaseId).filter(Boolean);if(new Set(ids).size!==ids.length){jumpTargetEditor("phases");setTargetPhaseFilter("");return toast("Map each expense phase only once.","error");}}
   const invalidIndex=raw.phases.findIndex(function(p){return !p.title||p.startDate&&p.dueDate&&p.startDate>p.dueDate||p.budget!==""&&(!Number.isFinite(Number(p.budget))||Number(p.budget)<0||Number(p.budget)>100000000000)||p.progress===""||!Number.isInteger(Number(p.progress))||Number(p.progress)<0||Number(p.progress)>100;});
   if(invalidIndex>=0){const row=all(".target-phase-editor-row",$("targetMilestoneEditor"))[invalidIndex];jumpTargetEditor("phases");setTargetPhaseFilter("");row.scrollIntoView({block:"center"});row.querySelector(".target-phase-name").focus();return toast("Phase "+(invalidIndex+1)+": check name, dates, budget and progress (0–100).","error");}
@@ -2222,6 +2234,11 @@ async function saveTarget(event) {
   const invalidSpend=all(".phase-spent",$("targetMilestoneEditor")).some(el=>!el.checkValidity());
   if(invalidSpend||(allocatedSpend(raw.phases)>Number(item&&item.currentAmount||0)+0.004)){jumpTargetEditor("phases");return toast("Use positive amounts within the recorded contributions. Check each phase.","error");}
   if(raw.phases.some(p=>p.details.length>300)){jumpTargetEditor("phases");setTargetPhaseFilter("");return toast("Shorten phase notes to leave room for the amount.","error");}
+  if(raw.version>=6){
+    const prior=item?targetPlanFor(item):{phases:[]};
+    raw.historicalSpent=historicalAmount(prior);
+    if(allocatedSpend(raw.phases)>raw.historicalSpent+0.004){jumpTargetEditor("phases");return toast("Use Allocate earlier spending on the project card to confirm or increase earlier expenditure.","error");}
+  }
   const plan=normalizeTargetPlan(raw);
   if(!id){await mutate("createTarget",Object.assign(payload,{plan}),"Target and work plan created.","targetDialog");return;}
   if(targetPlansSynced()){
@@ -2629,7 +2646,7 @@ async function saveTargetCorrection(event){
   event.preventDefault();const button=$("targetCorrectionSave");if(button.disabled)return;
   const item=state.data.targets.find(t=>t.id===$("targetCorrectionId").value);if(!item||!mayDelete(item)||!targetSubprojectsSupported())return;
   const amount=Number($("targetCorrectionAmount").value),before=Number($("targetCorrectionExpected").value);
-  if(amount+0.004<allocatedSpend(targetPlanFor(item).phases))return toast("Reduce earlier spending allocations in the sub-projects first.","error");
+  if(amount+0.004<historicalAmount(targetPlanFor(item)))return toast("Correct confirmed earlier spending first using Allocate earlier spending.","error");
   if(amount===before){$("targetCorrectionDialog").close();return;}
   if(!$("targetCorrectionReason").value.trim())return toast("Enter the reason for this correction.","error");
   button.disabled=true;try{await mutate("adjustTargetAmount",{id:item.id,amount,expectedAmount:before,reason:$("targetCorrectionReason").value.trim()},"Recorded amount corrected. History preserved.","targetCorrectionDialog");}finally{button.disabled=false;}
@@ -3499,7 +3516,7 @@ function targetFunding(item) {
 function normalizeTargetPlan(raw) {
   if(typeof raw==="string"){try{raw=JSON.parse(raw);}catch(error){raw={};}}
   raw=raw&&typeof raw==="object"?raw:{};
-  const statuses=["PLANNED","IN_PROGRESS","COMPLETED"],linked=Number(raw.version)>=3||!!raw.projectId,subprojects=Number(raw.version)>=4,monitoring=Number(raw.version)>=5;
+  const statuses=["PLANNED","IN_PROGRESS","COMPLETED"],linked=Number(raw.version)>=3||!!raw.projectId,subprojects=Number(raw.version)>=4,monitoring=Number(raw.version)>=5,allocation=Number(raw.version)>=6;
   const date=function(value){return /^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?String(value):"";};
   const phases=(Array.isArray(raw.phases)?raw.phases:[]).slice(0,24).map(function(p){
     p=p&&typeof p==="object"?p:{};
@@ -3513,7 +3530,7 @@ function normalizeTargetPlan(raw) {
   if(status==="PLANNED"&&phases.some(function(p){return p.status!=="PLANNED";}))status="IN_PROGRESS";
   if(monitoring)status=overallPhaseStatus(phases,status);
   const history=monitoring&&Array.isArray(raw.history)?raw.history.slice(-24).filter(e=>e&&statuses.includes(e.status)).map(e=>({at:String(e.at||"").slice(0,30),title:String(e.title||"").slice(0,80),status:e.status,progress:Math.max(0,Math.min(100,Math.round(Number(e.progress)||0))),phaseKey:String(e.phaseKey||"").slice(0,60)})):[];
-  return {version:monitoring?5:subprojects?4:linked?3:2,status,phases,...(linked?{projectId:String(raw.projectId||"").slice(0,60)}:{}),...(monitoring?{history}:{})};
+  return {version:allocation?6:monitoring?5:subprojects?4:linked?3:2,status,phases,...(allocation?{historicalSpent:Math.max(0,Math.round((Number(raw.historicalSpent)||0)*100)/100),allocationHistory:(Array.isArray(raw.allocationHistory)?raw.allocationHistory:[]).slice(-12).filter(e=>e&&Number.isFinite(Number(e.amount))&&Number.isFinite(Number(e.allocated))).map(e=>({at:String(e.at||"").slice(0,30),amount:Number(e.amount),allocated:Number(e.allocated)}))}:{}),...(linked?{projectId:String(raw.projectId||"").slice(0,60)}:{}),...(monitoring?{history}:{})};
 }
 // Keep the amount with its phase in the shared details field, including on older clients.
 function phaseSpend(details){
@@ -3549,6 +3566,7 @@ function targetDueInfo(date, today, completed){
 function targetSummaryTotals(items) {
   return items.reduce(function(total,item){const f=targetFunding(item);total.target+=f.target;total.saved+=f.saved;total.remaining+=f.remaining;total.surplus+=f.surplus;return total;},{target:0,saved:0,remaining:0,surplus:0});
 }
+function targetAllocationSupported(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=7);}
 function targetMonitoringSupported(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=6);}
 function targetSubprojectsSupported(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=5);}
 function targetProjectLinksSupported(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=4);}
@@ -3665,19 +3683,96 @@ async function saveQuickPhase(event){
   if(String(item.updatedAt||"")!==draft.updatedAt)return toast("This project changed. Close and reopen the update.","error");
   const status=$("phaseQuickState").value,progress=Number($("phaseQuickPercent").value),tasks=quickPhaseTasks();
   if(!Number.isInteger(progress)||progress<0||progress>100||status==="COMPLETED"&&tasks.some(t=>t.status!=="COMPLETED"))return;
-  const plan=normalizeTargetPlan({...draft.plan,version:targetMonitoringSupported()?5:draft.plan.version});
+  const plan=normalizeTargetPlan({...draft.plan,version:targetAllocationSupported()?6:targetMonitoringSupported()?5:draft.plan.version,historicalSpent:historicalAmount(draft.plan)});
   Object.assign(plan.phases[draft.index],{status,progress,tasks});
   plan.status=overallPhaseStatus(plan.phases,plan.status);
   $("phaseQuickSave").disabled=true;
   try{await mutate("updateTargetPlan",{id:item.id,title:item.title,targetAmount:item.targetAmount,category:item.category,dueDate:item.dueDate,ownerId:item.ownerId,notes:item.notes||"",plan,createMissingExpensePhases:false,expectedUpdatedAt:draft.updatedAt},"Work progress updated.","phaseQuickDialog");}
   finally{if($("phaseQuickDialog").open)renderQuickPhasePreview();else $("phaseQuickSave").disabled=false;}
 }
+function historicalAmount(plan){
+  return Number(plan&&plan.version)>=6?Math.max(0,Number(plan.historicalSpent)||0):allocatedSpend(plan&&plan.phases||[]);
+}
+function earlierSpendingMetrics(item,plan){
+  const recorded=targetFunding(item).saved,earlier=historicalAmount(plan),assigned=allocatedSpend(plan.phases||[]);
+  return {recorded,earlier,assigned,unassigned:Math.round((earlier-assigned)*100)/100,unclassified:Math.round((recorded-earlier)*100)/100};
+}
+function projectSpendingOverview(item,plan){
+  const m=earlierSpendingMetrics(item,plan),edit=mayDelete(item),project=linkedProjectFor(plan),ledger=project?majorPlanTotals(project):null;
+  // Legacy manual allocations may overlap with the register. Never combine until confirmed separately.
+  const totalKnown=(!plan.projectId||!!ledger)&&(m.earlier===0||!plan.projectId);
+  const paid=m.earlier+(ledger?Number(ledger.paid):0),planned=ledger?Number(ledger.planned):0,budget=Number(item.targetAmount)||0,remaining=budget-paid-planned;
+  const metrics=[["Earlier paid",m.earlier,"purple"],["Assigned to work",m.assigned,"teal"],["Earlier paid · unassigned",m.unassigned,"amber"],["Recorded · not classified as earlier paid",m.unclassified,"neutral"]];
+  const progress=m.earlier>0?Math.max(0,Math.min(100,100*m.assigned/m.earlier)):0;
+  return '<section class="earlier-overview"><div class="earlier-overview-head"><strong>Spending &amp; allocation</strong><span class="target-chip target-tone-'+(m.unassigned>0||m.unclassified>0?'amber':'green')+'">'+(m.unassigned>0?'To assign':m.unclassified>0?'Review recorded amount':'Reviewed')+'</span></div>'+
+    '<div class="earlier-metrics">'+metrics.map(([label,value,tone])=>'<div class="earlier-metric earlier-'+tone+'"><small>'+h(label)+'</small><strong>'+h(money(value))+'</strong></div>').join("")+'</div>'+
+    (m.earlier>0?'<div class="earlier-track" role="progressbar" aria-label="Earlier spending allocated" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(progress)+'"><i style="width:'+progress+'%"></i></div>':'')+
+    (totalKnown?'<div class="earlier-combined"><div><small>Total paid'+(ledger?' · earlier + register':'')+'</small><strong>'+h(money(paid))+'</strong></div><div><small>'+ (remaining<0?'Over budget after planned':'Budget left after planned')+'</small><strong class="'+(remaining<0?'earlier-negative':'')+'">'+h(money(Math.abs(remaining)))+'</strong></div></div>':plan.projectId?'<small class="earlier-note">Earlier and register payments are shown separately to avoid counting a payment twice.</small>':'')+
+    (edit?'<button type="button" class="primary-button earlier-call" data-action="allocate-earlier" data-id="'+h(item.id)+'">✎ Allocate earlier spending</button>':'')+
+    (plan.allocationHistory&&plan.allocationHistory.length?'<details class="earlier-history"><summary>Allocation history</summary><ul>'+plan.allocationHistory.slice().reverse().map(e=>'<li><span>'+h(formatDate(e.at.slice(0,10)))+'</span><strong>'+h(money(e.allocated))+' of '+h(money(e.amount))+'</strong></li>').join("")+'</ul></details>':'')+
+    '<small class="earlier-note">Only amounts not already entered in the expense register belong here. Work progress is tracked separately.</small></section>';
+}
+function openEarlierSpending(id){
+  const item=state.data.targets.find(t=>t.id===id);
+  if(!item||!mayDelete(item)||!targetAllocationSupported()||!hasModuleAccess("TARGETS"))return;
+  const plan=targetPlanFor(item),m=earlierSpendingMetrics(item,plan);
+  state.earlierSpending={item,plan,recorded:m.recorded,updatedAt:String(item.updatedAt||"")};
+  $("earlierSpendForm").reset();$("earlierSpendRows").replaceChildren();
+  $("earlierSpendTitle").textContent=item.title;
+  $("earlierSpendRecorded").textContent=money(m.recorded);
+  $("earlierSpendTotal").max=String(m.recorded);
+  $("earlierSpendTotal").value=String(m.earlier);
+  $("earlierSpendConfirm").checked=false;
+  const ledger=linkedProjectFor(plan);
+  $("earlierSpendLedger").textContent=ledger?"Register already contains "+money(majorPlanTotals(ledger).paid)+" paid. Do not include it in the amount below.":plan.projectId?"The linked register is not visible to you. Confirm only spending you know is not recorded there.":"Use this for earlier payments only; no new expense or contribution will be created.";
+  plan.phases.forEach(appendEarlierSpendRow);
+  renderEarlierSpendSummary();openDialog("earlierSpendDialog");
+}
+function appendEarlierSpendRow(p){
+  const list=$("earlierSpendRows");if(list.children.length>=24)return;
+  const row=document.createElement("article"),spent=phaseSpend(p.details);
+  row.className="earlier-row";row._phase={...p};
+  row.innerHTML='<div class="earlier-row-heading"><span class="earlier-row-status target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(p.status==="PLANNED"?"Planned":targetPlanLabel(p.status))+'</span>'+(p.phaseKey||p.title&&state.earlierSpending.plan.phases.includes(p)?'<small>Existing work</small>':'<button type="button" class="tiny-button" data-remove-earlier aria-label="Remove new row">×</button>')+'</div>'+
+    '<label>What was it used for?<input class="earlier-name" required maxlength="80" value="'+h(p.title||"")+'" placeholder="e.g. Roofing"></label>'+
+    '<div class="earlier-row-money"><label>Earlier paid<input class="earlier-amount" type="number" min="0" max="100000000000" step="0.01" inputmode="decimal" placeholder="0.00" value="'+h(spent.amount||"")+'"></label><label>Planned budget<input class="earlier-budget" type="number" min="0" max="100000000000" step="0.01" inputmode="decimal" placeholder="0.00" value="'+h(p.budget||"")+'"></label></div>'+
+    '<label>Work / payment details<textarea class="earlier-details" rows="2" maxlength="300" placeholder="Materials, labour, contractor, bill reference…">'+h(spent.notes)+'</textarea></label>';
+  list.appendChild(row);
+}
+function earlierSpendRows(){
+  return all(".earlier-row",$("earlierSpendRows")).map(row=>({...row._phase,title:row.querySelector(".earlier-name").value.trim(),budget:row.querySelector(".earlier-budget").value,details:phaseSpendText(row.querySelector(".earlier-amount").value,row.querySelector(".earlier-details").value)}));
+}
+function renderEarlierSpendSummary(){
+  const draft=state.earlierSpending;if(!draft)return;
+  const phases=earlierSpendRows(),assigned=allocatedSpend(phases),total=Number($("earlierSpendTotal").value),left=Math.round((total-assigned)*100)/100;
+  $("earlierSpendAssigned").textContent=money(assigned);$("earlierSpendLeft").textContent=money(Math.abs(left));$("earlierSpendLeftLabel").textContent=left<0?"Over-assigned":"Still to assign";
+  $("earlierSpendLeftBox").classList.toggle("earlier-negative",left<0);
+  $("earlierSpendUnclassified").textContent=money(Math.max(0,Math.round((draft.recorded-total)*100)/100));
+  $("earlierSpendFill").style.width=(total>0?Math.max(0,Math.min(100,100*assigned/total)):0)+"%";
+  $("earlierSpendTemplate").disabled=phases.length>0;$("earlierSpendAdd").disabled=phases.length>=24;
+  const fields=all("input,textarea",$("earlierSpendForm")).filter(e=>e.type!=="checkbox");
+  const valid=fields.every(e=>e.checkValidity())&&phases.every(p=>p.title&&p.details.length<=300)&&total>=0&&total<=draft.recorded+0.004&&left>=0;
+  $("earlierSpendHint").textContent=left<0?"Reduce an allocation or increase the confirmed earlier paid amount.":!valid?"Check that amounts and work names are valid.":left>0?"You can save now and assign the remaining amount later.":"All confirmed earlier spending is assigned.";
+  $("earlierSpendSave").disabled=!valid||!$("earlierSpendConfirm").checked;
+}
+async function saveEarlierSpending(event){
+  event.preventDefault();const draft=state.earlierSpending;
+  if(!draft||$("earlierSpendSave").disabled||!targetAllocationSupported()||!hasModuleAccess("TARGETS"))return;
+  const item=state.data.targets.find(t=>t.id===draft.item.id);
+  if(!item||!mayDelete(item))return;
+  if(String(item.updatedAt||"")!==draft.updatedAt||targetFunding(item).saved!==draft.recorded)return toast("Project amounts changed. Close and reopen this editor.","error");
+  const phases=earlierSpendRows(),historicalSpent=Number($("earlierSpendTotal").value);
+  const plan=normalizeTargetPlan({...draft.plan,version:6,phases,historicalSpent});
+  $("earlierSpendSave").disabled=true;
+  try{await mutate("updateTargetPlan",{id:item.id,title:item.title,targetAmount:item.targetAmount,dueDate:item.dueDate,category:item.category,ownerId:item.ownerId,notes:item.notes||"",plan,confirmEarlierSpending:true,createMissingExpensePhases:false,expectedUpdatedAt:draft.updatedAt},"Earlier spending saved. No new expense was created.","earlierSpendDialog");}
+  finally{if($("earlierSpendDialog").open)renderEarlierSpendSummary();}
+}
+
 function renderTargets(){
   const items=hasModuleAccess("TARGETS")?state.data.targets:[],today=todayIso(),totals=targetSummaryTotals(items);
   const entries=items.map(function(item){const funding=targetFunding(item),plan=targetPlanFor(item),done=plan.phases.filter(function(p){return p.status==="COMPLETED";}).length;return {item,funding,plan,done,due:targetDueInfo(item.dueDate,today,plan.status==="COMPLETED")};});
   const completed=entries.filter(function(e){return e.plan.status==="COMPLETED";}).length;
   $("targetSummary").innerHTML=items.length?[
-    ["Total goal",money(totals.target),"purple"],["Saved",money(totals.saved),"teal"],["Still needed",money(totals.remaining),"amber"],["Completed",completed+" / "+items.length,"green"]
+    ["Total goal",money(totals.target),"purple"],["Recorded",money(totals.saved),"teal"],["Still needed",money(totals.remaining),"amber"],["Completed",completed+" / "+items.length,"green"]
   ].map(function(x){return '<div class="target-stat target-stat-'+x[2]+'"><small>'+h(x[0])+'</small><strong>'+h(x[1])+'</strong></div>';}).join(""):"";
   $("targetSyncNote").textContent=targetPlansSynced()?"Funding and completion plans are shared with your family.":"Savings are shared. Completion plans are stored on this device until the backend upgrade is installed.";
   const query=normalize($("targetSearch").value),filter=$("targetStatusFilter").value,sort=$("targetSort").value,workFilter=$("targetWorkFilter").value;
@@ -3689,14 +3784,14 @@ function renderTargets(){
     const phaseRows=p.phases.map(function(phase,i){
       if(!phaseMatchesWorkFilter(phase,workFilter,today))return "";
       const tone=phase.status==="COMPLETED"?"green":phase.status==="IN_PROGRESS"?"teal":"purple",spent=phaseSpend(phase.details),phaseId=phase.projectPhaseId||"",ledger=project&&phaseId&&majorPlanPhaseById(phaseId)?projectRegisterTotals(project.id,phaseId):null,dates=[phase.startDate,phase.dueDate].filter(Boolean).map(formatDate).join(" → ");
-      return '<tr class="phase-read-'+tone+'"><td class="phase-read-name">'+(mayDelete(x)?'<button type="button" class="phase-name-edit" data-action="edit-target-phase" data-id="'+h(x.id)+'" data-phase-index="'+i+'">'+h(phase.title)+' <span aria-hidden="true">✎</span></button>':'<strong>'+h(phase.title)+'</strong>')+(dates?'<small>'+h(dates)+'</small>':"")+(spent.notes?'<small class="phase-read-notes">'+h(spent.notes)+'</small>':"")+subprojectTasksRead(phase)+(ledger&&activeQuickExpenseProject(project.id)&&majorPlanPhaseById(phaseId).active!==false?'<button type="button" class="phase-quick-paid" data-action="goal-project-paid" data-id="'+h(project.id)+'" data-phase="'+h(phaseId)+'">＋ Expense</button>':"")+'</td><td><span class="phase-read-status">'+h(targetPlanLabel(phase.status))+'</span><small>'+phase.progress+'%</small><div class="phase-mini-progress"><i style="width:'+phase.progress+'%"></i></div>'+(phase.completedAt&&phase.status==="COMPLETED"?'<small class="phase-completed-date">Done '+h(formatDate(phase.completedAt))+'</small>':"")+(phaseIsOverdue(phase,today)?'<small class="phase-late">Overdue</small>':"")+(mayDelete(x)&&targetSubprojectsSupported()?'<button type="button" class="phase-status-update" data-action="quick-phase-progress" data-id="'+h(x.id)+'" data-phase-index="'+i+'" data-quick-start="'+(phase.status==="PLANNED")+'">'+(phase.status==="PLANNED"?"Start":phase.status==="COMPLETED"?"Update":"Update")+'</button>':"")+'</td><td class="phase-read-money"><strong>'+h(money(phase.budget))+'</strong><small>'+(project?(ledger?h(money(ledger.paid))+' paid<br>'+h(money(ledger.planned))+' planned'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':''):'Map expense phase'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':'')):h(money(spent.amount))+(p.projectId?' earlier allocation':' spent'))+'</small>'+phaseBudgetNote(phase,project?ledger?ledger.paid:null:p.projectId?null:spent.amount,ledger?ledger.planned:0)+'</td></tr>';
+      return '<tr class="phase-read-'+tone+'"><td class="phase-read-name">'+(mayDelete(x)?'<button type="button" class="phase-name-edit" data-action="edit-target-phase" data-id="'+h(x.id)+'" data-phase-index="'+i+'">'+h(phase.title)+' <span aria-hidden="true">✎</span></button>':'<strong>'+h(phase.title)+'</strong>')+(dates?'<small>'+h(dates)+'</small>':"")+(spent.notes?'<small class="phase-read-notes">'+h(spent.notes)+'</small>':"")+subprojectTasksRead(phase)+(ledger&&activeQuickExpenseProject(project.id)&&majorPlanPhaseById(phaseId).active!==false?'<button type="button" class="phase-quick-paid" data-action="goal-project-paid" data-id="'+h(project.id)+'" data-phase="'+h(phaseId)+'">＋ Expense</button>':"")+'</td><td><span class="phase-read-status">'+h(targetPlanLabel(phase.status))+'</span><small>'+phase.progress+'%</small><div class="phase-mini-progress"><i style="width:'+phase.progress+'%"></i></div>'+(phase.completedAt&&phase.status==="COMPLETED"?'<small class="phase-completed-date">Done '+h(formatDate(phase.completedAt))+'</small>':"")+(phaseIsOverdue(phase,today)?'<small class="phase-late">Overdue</small>':"")+(mayDelete(x)&&targetSubprojectsSupported()?'<button type="button" class="phase-status-update" data-action="quick-phase-progress" data-id="'+h(x.id)+'" data-phase-index="'+i+'" data-quick-start="'+(phase.status==="PLANNED")+'">'+(phase.status==="PLANNED"?"Start":phase.status==="COMPLETED"?"Update":"Update")+'</button>':"")+'</td><td class="phase-read-money"><strong>'+h(money(phase.budget))+'</strong><small>'+(project?(ledger?h(money(ledger.paid))+' paid<br>'+h(money(ledger.planned))+' planned'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':''):'Map expense phase'+(spent.amount?'<br>'+h(money(spent.amount))+' earlier spent':'')):h(money(spent.amount))+(p.projectId?' earlier allocation':' spent'))+'</small>'+phaseBudgetNote(phase,project?ledger&&!spent.amount?ledger.paid:null:p.projectId?null:spent.amount,ledger?ledger.planned:0)+'</td></tr>';
     }).join("");
     const edit=mayDelete(x),localPlan=(!targetPlansSynced()||!x.planJson)&&!!localTargetPlan(x);
     return '<article class="target-card target-planner-card" data-target-id="'+h(x.id)+'"><div class="target-card-heading"><div class="target-card-category"><span class="target-category-icon">'+h(({Home:"⌂",Travel:"✈",Savings:"₹",Education:"▤",Health:"✚",Purchase:"◇",Celebration:"✦"})[x.category]||"◎")+'</span><span>'+h(x.category||"Family goal")+' · '+h(memberName(x.ownerId))+'</span></div><span class="target-chip target-tone-'+e.due.tone+'">'+h(e.due.label)+'</span></div><h3>'+h(x.title)+'</h3><div class="target-due-date">'+(x.dueDate?'Due '+h(formatDate(x.dueDate)):"No date set")+'</div>'+
       '<div class="target-funding-block"><div class="target-section-label"><strong>Funding</strong><span class="target-chip target-tone-'+(f.funded?"green":"purple")+'">'+h(financialLabel)+' · '+f.percent+'%</span></div><div class="target-funding-values"><div><small>Contributed / recorded</small><strong>'+h(money(f.saved))+'</strong>'+(edit&&targetSubprojectsSupported()?'<button type="button" class="target-amount-edit" data-action="correct-target-amount" data-id="'+h(x.id)+'">✎ Edit amount</button>':"")+'</div><div><small>Target</small><strong>'+h(money(f.target))+'</strong></div></div><div class="target-progress-track" role="progressbar" aria-label="Funding" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+f.bar+'"><div class="target-progress-fill '+(f.funded?"funded":"")+'" style="width:'+f.bar+'%"></div></div><div class="target-funding-balance '+(f.surplus?"positive":"")+'">'+h(f.surplus?money(f.surplus)+" surplus":f.funded?"Funding goal reached":money(f.remaining)+" still needed")+'</div></div>'+
-      (spent&&!p.projectId?'<div class="spent-box"><strong>Spent '+h(money(spent))+' · '+(f.target?Number((100*spent/f.target).toFixed(2)):0)+'% of budget</strong><br>Unspent funds '+h(money(f.saved-spent))+' · '+(spent>f.target?'Over budget ':'Budget left ')+h(money(Math.abs(f.target-spent)))+'</div>':"")+
+      (targetAllocationSupported()&&x.category!=="Savings"?projectSpendingOverview(x,p):spent&&!p.projectId?'<div class="spent-box"><strong>Spent '+h(money(spent))+' · '+(f.target?Number((100*spent/f.target).toFixed(2)):0)+'% of budget</strong><br>Unspent funds '+h(money(f.saved-spent))+' · '+(spent>f.target?'Over budget ':'Budget left ')+h(money(Math.abs(f.target-spent)))+'</div>':"")+
       '<div class="target-completion-block"><div class="target-section-label"><strong>Sub-projects &amp; completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details" open><summary>'+e.done+' of '+phaseCount+(targetSubprojectsSupported()?' sub-projects complete · ':' phases complete · ')+phasePct+'% work</summary>'+targetWorkOverview(x,p,today)+'<div class="phase-read-wrap"><table class="phase-read-table"><thead><tr><th>Sub-project</th><th>Status</th><th>Budget / paid</th></tr></thead><tbody>'+(phaseRows||'<tr><td colspan="3">No sub-projects match this work filter.</td></tr>')+'</tbody></table></div>'+targetProgressHistory(p)+'</details>':'<small class="target-no-phases">No sub-projects added'+(edit?" · Add one to start planning.":".")+'</small>')+(edit&&targetSubprojectsSupported()?'<div class="subproject-action-bar"><button type="button" class="primary-button" data-action="add-target-subproject" data-id="'+h(x.id)+'">＋ Sub-project</button><button type="button" class="secondary-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Manage plan</button></div>':"")+(phaseCount&&phaseMetrics.budget>0?'<small class="target-plan-budget">Phase budget '+h(money(phaseMetrics.budget))+' · '+h(phaseMetrics.overallocated?money(phaseMetrics.overallocated)+" over target":money(phaseMetrics.unallocated)+" unallocated")+'</small>':"")+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+
-      goalProjectPanel(x,p)+(edit&&targetDetailedPlansSynced()&&!p.projectId?'<button class="secondary-button work-log" data-action="record-work" data-id="'+h(x.id)+'">Record spending &amp; work done</button>':"")+
+      goalProjectPanel(x,p)+(edit&&targetDetailedPlansSynced()&&!p.projectId&&!targetAllocationSupported()?'<button class="secondary-button work-log" data-action="record-work" data-id="'+h(x.id)+'">Record spending &amp; work done</button>':"")+
       (x.notes?'<details class="target-notes"><summary>Notes</summary><p>'+h(x.notes)+'</p></details>':"")+'<div class="target-planner-actions"><button class="primary-button" data-action="contribute" data-id="'+h(x.id)+'">＋ Savings</button>'+(edit?'<button class="secondary-button target-edit-button" data-action="edit-target" data-id="'+h(x.id)+'">✎ Edit</button>'+(!targetSubprojectsSupported()?'<button class="secondary-button target-phases-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Work plan</button>':"")+'<details class="target-more"><summary aria-label="More target actions">⋯</summary><button class="danger-button" data-action="delete-target" data-id="'+h(x.id)+'">Delete target</button></details>':"")+'</div></article>';
   }).join("");
   $("targetEmpty").classList.toggle("hidden",visible.length>0);
@@ -3754,7 +3849,7 @@ function updateTargetPhaseEditorSummary(){
   const item=state.data.targets.find(x=>x.id===$("targetEditId").value);
   const left=Number(item&&item.currentAmount||0)-allocatedSpend(phases);
   $("targetAutoMapField").classList.toggle("hidden",!targetSubprojectsSupported()||!isAdmin()||!hasModuleAccess("EXPENSES")||!$("targetEditId").value||!$("targetProjectSelect").value||!phases.some(p=>!p.projectPhaseId));
-  $("targetSpendHint").textContent=$("targetProjectSelect").value?"Earlier recorded amount left to allocate: "+money(left)+". Linked payments are separate; do not enter them twice.":!$("targetEditId").value?"Add contributions after creating the target to record spending.":left<-.004?"Over contributions by "+money(-left):money(left)+" left to assign. Split existing contributions across phases. No new expense will be posted.";
+  $("targetSpendHint").textContent=targetAllocationSupported()&&item?money(historicalAmount(targetPlanFor(item))-allocatedSpend(phases))+" confirmed earlier spending left to assign. To confirm more, use Allocate earlier spending on the project card.":$("targetProjectSelect").value?"Earlier recorded amount left to allocate: "+money(left)+". Linked payments are separate; do not enter them twice.":!$("targetEditId").value?"Add contributions after creating the target to record spending.":left<-.004?"Over contributions by "+money(-left):money(left)+" left to assign. Split existing contributions across phases. No new expense will be posted.";
   $("targetSpendHint").style.color=left<-.004?"#aa2333":"#116455";
   $("targetTemplate").classList.toggle("hidden",m.count>0);
   $("targetAddPhase").disabled=m.count>=24;
@@ -3803,7 +3898,7 @@ function editTarget(id,openPhases,phaseIndex){
   $("targetTitle").value=item.title||"";$("targetAmount").value=item.targetAmount;$("targetDueDate").value=item.dueDate||"";$("targetNotes").value=item.notes||"";
   if(!all("option",$("targetCategory")).some(function(o){return o.value===item.category;})){$("targetCategory").add(new Option(item.category||"Other",item.category||"Other"));}$("targetCategory").value=item.category||"Other";
   fillMemberSelect($("targetOwner"),item.ownerId||"ALL",true);if(!$("targetOwner").value&&item.ownerId){$("targetOwner").add(new Option(memberName(item.ownerId),item.ownerId));$("targetOwner").value=item.ownerId;}
-  $("targetEditorNote").textContent=synced?money(item.currentAmount)+" recorded · use Edit amount on the project card to correct it."+(draft?" Save to sync your device-only plan.":"")+(!targetDetailedPlansSynced()?" Advanced phase details require the newer backend.":""):item.title+" · "+money(item.currentAmount)+" saved. Goal amount is read-only pending backend upgrade. Phase changes stay on this device.";
+  $("targetEditorNote").textContent=synced?money(item.currentAmount)+" recorded · use Allocate earlier spending to describe what was paid, or Edit amount to correct the recorded total."+(draft?" Save to sync your device-only plan.":"")+(!targetDetailedPlansSynced()?" Advanced phase details require the newer backend.":""):item.title+" · "+money(item.currentAmount)+" saved. Goal amount is read-only pending backend upgrade. Phase changes stay on this device.";
   $("targetEditorNote").classList.remove("hidden");
   ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(key){$(key).disabled=!synced;});
   $("targetEditorJumps").classList.toggle("hidden",!synced);
@@ -5089,7 +5184,7 @@ function renderAdmin() {
   $("settingTraditionPhotoLimit").value=Math.max(1,Math.min(20,Number(state.data.settings.traditionPhotoLimit||8)));
   $("settingMemoryUploadPolicy").value=state.data.settings.memoryUploadPolicy==="MEMBERS_WITH_ACCESS"?"MEMBERS_WITH_ACCESS":"ADMIN_ONLY";
   $("settingMemoryPrintPages").value=String(memoryPrintPages());
-  const idleTimeoutSupported=adjustableIdleTimeoutSupported(),idleSelect=$("settingSessionIdleMinutes"),closePolicySelect=$("settingSessionClosePolicy"),idleHelp=$("sessionIdleTimeoutHelp"); idleSelect.value=String(desktopIdleTimeoutMinutes()); idleSelect.disabled=!idleTimeoutSupported; closePolicySelect.value=sessionClosePolicy(); closePolicySelect.disabled=!idleTimeoutSupported; idleHelp.textContent=idleTimeoutSupported?(sessionClosePolicy()==="STRICT"?("Mobile: 24 hours. Desktop: "+idleTimeoutLabel(desktopIdleTimeoutMinutes())+". Strict mode also signs out when the page closes or leaves."):("Mobile: 24 hours. Desktop: "+idleTimeoutLabel(desktopIdleTimeoutMinutes())+". Refresh and back navigation stay smooth; closing the browser removes the device token.")):"Deploy the matching backend to enable session controls."; idleHelp.classList.toggle("version-warning",!idleTimeoutSupported);
+  const idleTimeoutSupported=adjustableIdleTimeoutSupported(),idleSelect=$("settingSessionIdleMinutes"),closePolicySelect=$("settingSessionClosePolicy"),idleHelp=$("sessionIdleTimeoutHelp"); idleSelect.value=String(desktopIdleTimeoutMinutes()); idleSelect.disabled=!idleTimeoutSupported; closePolicySelect.value=sessionClosePolicy(); closePolicySelect.disabled=!idleTimeoutSupported; idleHelp.textContent=idleTimeoutSupported?(sessionClosePolicy()==="STRICT"?("Browser and app: 24 hours. Strict mode also signs out when the page closes or leaves."):("Browser and app: 24 hours of inactivity. Closing the browser or app may remove its session token.")):"Deploy the matching backend to enable session controls."; idleHelp.classList.toggle("version-warning",!idleTimeoutSupported);
   $("settingMonthlyExpenseBudget").value=Number(state.data.settings.monthlyExpenseBudget||0)||"";
   $("settingExpenseSettlementEnabled").checked=expenseSharingEnabled();
   const configuredCategories=expenseCategoryConfig(), activeCategories=configuredCategories.filter(function(category){return category.active!==false;}); $("adminExpenseCategorySummary").textContent=plural(configuredCategories.length,"category","categories")+" · "+activeCategories.length+" active";
@@ -5257,6 +5352,7 @@ function secureRequestId(prefix) {
   return String(prefix||"req")+"_"+Date.now()+"_"+Array.from(bytes).map(function(value){return value.toString(36);}).join("");
 }
 function api(action,payload) {
+  if(state.token&&action!=="logout"&&checkMobileExpiry())return Promise.reject(new Error("Your session has expired. Please sign in again."));
   return new Promise(function (resolve,reject) {
     const requestId=secureRequestId("fd"),frameName="family_api_"+requestId;
     const iframe=document.createElement("iframe"); iframe.name=frameName; iframe.hidden=true; iframe.setAttribute("aria-hidden","true"); document.body.appendChild(iframe);

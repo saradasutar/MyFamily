@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const ctx=vm.createContext({});
+vm.runInContext(app.slice(app.indexOf('function targetFunding('),app.indexOf('function renderTargets()')),ctx);
+const plan=ctx.normalizeTargetPlan({version:4,status:'IN_PROGRESS',projectId:'P',phases:[{title:'Roof',budget:20000,status:'IN_PROGRESS',progress:50,details:'Spent from contributions: 10000.00',projectPhaseId:'PH1',tasks:[{title:'Buy materials',status:'COMPLETED',dueDate:'2027-01-12'},{title:'Install roof',status:'IN_PROGRESS',dueDate:'2027-02-01'}]}]});
+assert.equal(plan.version,4);assert.equal(plan.projectId,'P');assert.equal(plan.phases[0].projectPhaseId,'PH1');assert.equal(plan.phases[0].tasks.length,2);assert.equal(ctx.allocatedSpend(plan.phases),10000);assert.equal(ctx.targetPhaseMetrics(plan,40000).progress,50);
+assert.equal(ctx.normalizeTargetPlan({version:3,status:'PLANNED',phases:[{title:'Legacy',status:'PLANNED'}]}).version,3);
+assert.equal(ctx.normalizeTargetPlan({version:4,status:'PLANNED',phases:[{title:'A',tasks:Array.from({length:14},(_,i)=>({title:'Task '+i,status:'PLANNED'}))}]}).phases[0].tasks.length,12);
+for(const id of ['targetCorrectionDialog','targetCorrectionForm','targetCorrectionAmount','targetCorrectionReason','targetCorrectionSave','targetCreateMissingPhases']) assert.equal(html.split('id="'+id+'"').length,2);
+assert(app.includes('expectedAmount:before'));assert(app.includes('createMissingExpensePhases:targetSubprojectsSupported()'));
+console.log('PASS sub-project task schema, limits, linked phase identity, historical allocation, correction controls and optimistic concurrency');

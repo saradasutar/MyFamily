@@ -39,12 +39,13 @@ async function main(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
- async function setup(viewport,perms,filename,role="MEMBER",withProjects=false,withTargetSync=false){
+ async function setup(viewport,perms,filename,role="MEMBER",withProjects=false,withTargetSync=false,capability=4){
    const data=fixture(perms),requests=[],errors=[],expenseWrites=[];
    if(withProjects){data.majorPlans=[{id:"P1",name:"House construction",status:"ACTIVE",proposedAmount:10000},{id:"P2",name:"Renovation",status:"ACTIVE",proposedAmount:3000},{id:"P3",name:"Archived project",status:"ARCHIVED",proposedAmount:1000}];data.majorPlanPhases=[{id:"PH1",majorPlanId:"P1",name:"Materials",active:true,sortOrder:1},{id:"PH2",majorPlanId:"P1",name:"Archived phase",active:false,sortOrder:2},{id:"PH3",majorPlanId:"P2",name:"Painting",active:true,sortOrder:1}];}
    data.user.role=role;
    data.targets=[{id:"T1",title:"Bhubaneswar home completion",category:"Home",targetAmount:700000,currentAmount:0,ownerId:"M1",dueDate:"2027-12-31",createdBy:"M1",updatedAt:"2026-12-20T08:00:00Z"},{id:"T2",title:"Village home completion",category:"Home",targetAmount:50000,currentAmount:250000,ownerId:"M2",dueDate:"2027-03-31",createdBy:"M2",updatedAt:"2026-12-20T08:00:00Z"}];
-   if(withTargetSync)data.targetPlanningVersion=4;
+   if(withTargetSync)data.targetPlanningVersion=capability;
+   if(capability>=5)data.targets[1].contributionHistory=[{id:"C1",date:today,amount:250000,note:"Earlier work"}];
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
@@ -61,9 +62,10 @@ async function main(){
      let ok=true,result={};
      if(action==='bootstrap')result=data;
      else if(action==='version')result={version};
-     else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}
+     else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else{if(payload.createMissingExpensePhases&&payload.plan.projectId){payload.plan.phases.forEach((p,i)=>{if(!p.projectPhaseId){p.projectPhaseId="AUTO_PHASE"+i;data.majorPlanPhases.push({id:p.projectPhaseId,majorPlanId:payload.plan.projectId,name:p.title,active:true,proposedAmount:p.budget});}});}Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}}
      else if(action==='createTarget') {data.targets.push({...payload,planJson:JSON.stringify(payload.plan||{}),id:"NEW_TARGET",currentAmount:0,targetAmount:Number(payload.targetAmount),createdBy:data.user.id,updatedAt:"2026-12-21T08:00:00Z"});result={id:"NEW_TARGET"};}
-     else if(action==='createTargetProject'){const item=data.targets.find(t=>t.id===payload.id);if(!item||role!=="ADMIN")ok=false;else{const plan=JSON.parse(item.planJson||'{"status":"PLANNED","phases":[]}');const projectId="CREATED_PROJECT";data.majorPlans.push({id:projectId,name:item.title,status:"ACTIVE",proposedAmount:item.targetAmount,ownerId:item.ownerId});plan.version=3;plan.projectId=projectId;plan.phases.forEach((p,i)=>{const id="CREATED_PHASE"+i;p.projectPhaseId=id;data.majorPlanPhases.push({id,majorPlanId:projectId,name:p.title,active:true,proposedAmount:p.budget});});item.planJson=JSON.stringify(plan);result={id:projectId};}}
+     else if(action==='createTargetProject'){const item=data.targets.find(t=>t.id===payload.id);if(!item||role!=="ADMIN")ok=false;else{const plan=JSON.parse(item.planJson||'{"status":"PLANNED","phases":[]}');const projectId="CREATED_PROJECT";data.majorPlans.push({id:projectId,name:item.title,status:"ACTIVE",proposedAmount:item.targetAmount,ownerId:item.ownerId});plan.version=Math.max(3,plan.version||0);plan.projectId=projectId;plan.phases.forEach((p,i)=>{const id="CREATED_PHASE"+i;p.projectPhaseId=id;data.majorPlanPhases.push({id,majorPlanId:projectId,name:p.title,active:true,proposedAmount:p.budget});});item.planJson=JSON.stringify(plan);result={id:projectId};}}
+     else if(action==='adjustTargetAmount'){const item=data.targets.find(t=>t.id===payload.id);if(!item||payload.expectedAmount!==item.currentAmount||payload.amount<0||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else {const delta=payload.amount-item.currentAmount;item.contributionHistory=(item.contributionHistory||[]).concat({id:"ADJUST",date:today,amount:delta,note:"Correction: "+payload.reason});item.currentAmount=payload.amount;result={id:item.id};}}
      else if(action==='addContribution') {const item=data.targets.find(t=>t.id===payload.targetId);if(!item)ok=false;else item.currentAmount+=Number(payload.amount);}
      else if(action==='createExpense') {expenseWrites.push(payload);const savedId=expenseWrites.length===1?'SAVED':'SAVED'+expenseWrites.length;data.expenses.push({...expense(savedId,payload.date,Number(payload.amount),payload.reason,payload.entryType==='PREPLANNED'?'PLANNED':'PAID'),...payload,id:savedId,amount:Number(payload.amount)});result={message:'Saved'};}
      else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
@@ -260,6 +262,59 @@ async function main(){
 
   assert.deepEqual(errors,[]);
   await context.close();
+  run=await setup({width:390,height:844},permissions,'subproject','ADMIN',true,true,5);({page,context,errors}=run);
+  await page.evaluate(()=>goTo("targets"));
+  const goal=page.locator('[data-target-id="T2"]');
+  await goal.locator('[data-action="correct-target-amount"]').click();
+  assert.equal(await page.locator('#targetCorrectionAmount').inputValue(),"250000");
+  await page.locator('#targetCorrectionAmount').fill("240000");
+  await page.locator('#targetCorrectionReason').fill("Correct earlier amount");
+  assert((await page.locator('#targetCorrectionPreview').innerText()).includes("₹10,000.00"));
+  await page.screenshot({path:path.join(out,"mobile-correct-amount.png"),fullPage:false});
+  await page.locator('#targetCorrectionSave').click();
+  await page.locator('#targetCorrectionDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>document.querySelector('[data-target-id="T2"]').innerText.includes("₹2,40,000.00"));
+  assert.equal(run.data.targets[1].currentAmount,240000);
+  assert.equal(run.data.targets[1].contributionHistory[1].amount,-10000);
+  assert(!run.requests.includes("addContribution"));
+  await goal.locator('[data-action="add-target-subproject"]').click();
+  await page.locator('.target-phase-name').fill("Electrical");
+  await page.locator('.target-phase-budget').fill("20000");
+  await page.locator('.target-phase-progress').fill("40");
+  await page.locator('.phase-spent').fill("12000");
+  await page.locator('.subproject-task-editor summary').click();
+  await page.locator('[data-task-add]').click();
+  await page.locator('.subproject-task-title').fill("Install wiring");
+  await page.locator('.subproject-task-status').selectOption("IN_PROGRESS");
+  await page.locator('.subproject-task-date').fill("2027-01-20");
+  await checkWidth(page,"Mobile subproject editor");
+  await page.screenshot({path:path.join(out,"mobile-subproject-editor.png"),fullPage:false});
+  await page.locator('#targetSaveButton').click();
+  await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
+  await goal.getByText("Electrical").waitFor();
+  let workPlan=JSON.parse(run.data.targets[1].planJson);
+  assert.equal(workPlan.version,4);
+  assert.equal(workPlan.phases[0].tasks[0].title,"Install wiring");
+  assert.equal(workPlan.phases[0].tasks[0].status,"IN_PROGRESS");
+  await goal.locator('[data-action="create-target-project"]').click();
+  await goal.locator('.goal-project-card').waitFor();
+  await goal.locator('[data-action="add-target-subproject"]').click();
+  await page.locator('.target-phase-name').nth(1).fill("Painting");
+  await page.locator('.target-phase-budget').nth(1).fill("5000");
+  assert(await page.locator('#targetCreateMissingPhases').isChecked());
+  await page.locator('#targetSaveButton').click();
+  await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
+  await goal.getByText("Painting").waitFor();
+  workPlan=JSON.parse(run.data.targets[1].planJson);
+  assert.equal(workPlan.phases[1].projectPhaseId,"AUTO_PHASE1");
+  assert.equal(workPlan.phases[0].tasks[0].title,"Install wiring");
+  await goal.locator('[data-action="edit-target-phase"]').first().click();
+  await page.locator('.subproject-task-editor summary').first().click();
+  assert.equal(await page.locator('.subproject-task-title').first().inputValue(),"Install wiring");
+  await page.locator('#targetDialog [data-close]').first().click();
+  await checkWidth(page,"Mobile subproject dashboard");
+  await page.screenshot({path:path.join(out,"mobile-subproject-dashboard.png"),fullPage:true});
+  assert.deepEqual(errors,[]);await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");
  }finally{await browser.close();}
 }

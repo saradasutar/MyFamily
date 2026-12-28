@@ -3,6 +3,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const root=path.resolve(__dirname,'..'),out=path.resolve('browser-test-results');
+const vm=require('node:vm');let trackingSerial=0;const tracker=vm.createContext({nowIso_:()=>today+'T08:00:00Z',todayInZone_:()=>today,id_:()=> 'TPH-'+(++trackingSerial)});vm.runInContext(fs.readFileSync(path.join(root,'backend-patches/MyFamily-Progress-History.gs'),'utf8'),tracker);
 fs.mkdirSync(out,{recursive:true});
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
@@ -62,7 +63,7 @@ async function main(){
      let ok=true,result={};
      if(action==='bootstrap')result=data;
      else if(action==='version')result={version};
-     else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else{if(payload.createMissingExpensePhases&&payload.plan.projectId){payload.plan.phases.forEach((p,i)=>{if(!p.projectPhaseId){p.projectPhaseId="AUTO_PHASE"+i;data.majorPlanPhases.push({id:p.projectPhaseId,majorPlanId:payload.plan.projectId,name:p.title,active:true,proposedAmount:p.budget});}});}Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}}
+     else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else{if(payload.createMissingExpensePhases&&payload.plan.projectId){payload.plan.phases.forEach((p,i)=>{if(!p.projectPhaseId){p.projectPhaseId="AUTO_PHASE"+i;data.majorPlanPhases.push({id:p.projectPhaseId,majorPlanId:payload.plan.projectId,name:p.title,active:true,proposedAmount:p.budget});}});}if(payload.plan.version>=5)tracker.mfTrackProjectProgress_(payload.plan,JSON.parse(item.planJson||"null"));Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}}
      else if(action==='createTarget') {data.targets.push({...payload,planJson:JSON.stringify(payload.plan||{}),id:"NEW_TARGET",currentAmount:0,targetAmount:Number(payload.targetAmount),createdBy:data.user.id,updatedAt:"2026-12-21T08:00:00Z"});result={id:"NEW_TARGET"};}
      else if(action==='createTargetProject'){const item=data.targets.find(t=>t.id===payload.id);if(!item||role!=="ADMIN")ok=false;else{const plan=JSON.parse(item.planJson||'{"status":"PLANNED","phases":[]}');const projectId="CREATED_PROJECT";data.majorPlans.push({id:projectId,name:item.title,status:"ACTIVE",proposedAmount:item.targetAmount,ownerId:item.ownerId});plan.version=Math.max(3,plan.version||0);plan.projectId=projectId;plan.phases.forEach((p,i)=>{const id="CREATED_PHASE"+i;p.projectPhaseId=id;data.majorPlanPhases.push({id,majorPlanId:projectId,name:p.title,active:true,proposedAmount:p.budget});});item.planJson=JSON.stringify(plan);result={id:projectId};}}
      else if(action==='adjustTargetAmount'){const item=data.targets.find(t=>t.id===payload.id);if(!item||payload.expectedAmount!==item.currentAmount||payload.amount<0||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else {const delta=payload.amount-item.currentAmount;item.contributionHistory=(item.contributionHistory||[]).concat({id:"ADJUST",date:today,amount:delta,note:"Correction: "+payload.reason});item.currentAmount=payload.amount;result={id:item.id};}}
@@ -262,7 +263,7 @@ async function main(){
 
   assert.deepEqual(errors,[]);
   await context.close();
-  run=await setup({width:390,height:844},permissions,'subproject','ADMIN',true,true,5);({page,context,errors}=run);
+  run=await setup({width:390,height:844},permissions,'subproject','ADMIN',true,true,6);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
   const goal=page.locator('[data-target-id="T2"]');
   await goal.locator('[data-action="correct-target-amount"]').click();
@@ -291,9 +292,9 @@ async function main(){
   await page.screenshot({path:path.join(out,"mobile-subproject-editor.png"),fullPage:false});
   await page.locator('#targetSaveButton').click();
   await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
-  await goal.getByText("Electrical").waitFor();
+  await goal.locator(".phase-name-edit").filter({hasText:"Electrical"}).waitFor();
   let workPlan=JSON.parse(run.data.targets[1].planJson);
-  assert.equal(workPlan.version,4);
+  assert.equal(workPlan.version,5);
   assert.equal(workPlan.phases[0].tasks[0].title,"Install wiring");
   assert.equal(workPlan.phases[0].tasks[0].status,"IN_PROGRESS");
   await goal.locator('[data-action="create-target-project"]').click();
@@ -304,7 +305,7 @@ async function main(){
   assert(await page.locator('#targetCreateMissingPhases').isChecked());
   await page.locator('#targetSaveButton').click();
   await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
-  await goal.getByText("Painting").waitFor();
+  await goal.locator(".phase-name-edit").filter({hasText:"Painting"}).waitFor();
   workPlan=JSON.parse(run.data.targets[1].planJson);
   assert.equal(workPlan.phases[1].projectPhaseId,"AUTO_PHASE1");
   assert.equal(workPlan.phases[0].tasks[0].title,"Install wiring");
@@ -314,6 +315,47 @@ async function main(){
   await page.locator('#targetDialog [data-close]').first().click();
   await checkWidth(page,"Mobile subproject dashboard");
   await page.screenshot({path:path.join(out,"mobile-subproject-dashboard.png"),fullPage:true});
+  // Compact live monitoring workflow: status changes do not touch the funding or expense ledgers.
+  await goal.locator('.phase-read-table [data-action="quick-phase-progress"]').nth(1).click();
+  assert.equal(await page.locator('#phaseQuickState').inputValue(),"IN_PROGRESS");
+  await page.locator('#phaseQuickSave').click();
+  await page.locator('#phaseQuickDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>JSON.parse(state.data.targets.find(t=>t.id==="T2").planJson).phases[1].status==="IN_PROGRESS");
+  await goal.locator('.phase-read-table [data-action="quick-phase-progress"]').nth(1).click();
+  await page.locator('[data-quick-status="COMPLETED"]').click();
+  assert.equal(await page.locator('#phaseQuickPercent').inputValue(),"100");
+  await page.locator('#phaseQuickSave').click();
+  await page.locator('#phaseQuickDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>JSON.parse(state.data.targets.find(t=>t.id==="T2").planJson).phases[1].status==="COMPLETED");
+  await page.locator('#targetWorkFilter').selectOption("COMPLETED");
+  assert.equal(await goal.locator('.phase-read-table tbody tr').count(),1);
+  assert((await goal.locator('.phase-read-table tbody').innerText()).includes("Painting"));
+  await page.locator('#targetWorkFilter').selectOption("");
+  await goal.locator('.phase-read-table [data-action="quick-phase-progress"]').first().click();
+  await page.locator('[data-quick-status="COMPLETED"]').click();
+  assert(await page.locator('#phaseQuickSave').isDisabled(),"Work items must be complete first");
+  await page.locator('#phaseQuickAuto').check();
+  await page.locator('[data-quick-task-index="0"]').selectOption("COMPLETED");
+  assert.equal(await page.locator('#phaseQuickPercent').inputValue(),"100");
+  assert.equal(await page.locator('#phaseQuickState').inputValue(),"COMPLETED");
+  await checkWidth(page,"Mobile quick project progress");
+  await page.screenshot({path:path.join(out,"mobile-quick-project-progress.png"),fullPage:false});
+  await page.locator('#phaseQuickSave').click();
+  await page.locator('#phaseQuickDialog[open]').waitFor({state:"hidden"});
+  await page.waitForFunction(()=>JSON.parse(state.data.targets.find(t=>t.id==="T2").planJson).status==="COMPLETED");
+  workPlan=JSON.parse(run.data.targets[1].planJson);
+  assert.equal(workPlan.phases[0].tasks[0].status,"COMPLETED");
+  assert.equal(workPlan.phases[1].projectPhaseId,"AUTO_PHASE1");
+  assert.equal(workPlan.phases[0].completedAt,today);
+  assert.equal(workPlan.phases[1].completedAt,today);
+  assert(workPlan.history.length>=4);
+  assert.equal(await goal.locator(".phase-completed-date").count(),2);
+  await goal.locator(".work-history summary").click();
+  assert((await goal.locator(".work-history").innerText()).includes("Completed · 100%"));
+  assert.equal(run.data.targets[1].currentAmount,240000);
+  assert.equal(run.expenseWrites.length,0);
+  assert(await goal.getByText("All work completed").isVisible());
+  await page.screenshot({path:path.join(out,"mobile-completed-project.png"),fullPage:true});
   assert.deepEqual(errors,[]);await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");
  }finally{await browser.close();}

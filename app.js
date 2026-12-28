@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.93";
+const FRONTEND_VERSION = "1.0.94";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -142,13 +142,23 @@ function adjustableIdleTimeoutSupported() {
   const version = String(state.data && state.data.backendVersion || state.backendVersion || "0.0.0").split(".").map(Number);
   return (version[0] || 0) > 1 || ((version[0] || 0) === 1 && ((version[1] || 0) > 0 || ((version[1] || 0) === 0 && (version[2] || 0) >= 37)));
 }
+function mobileLogin() {
+  return typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+}
+function checkMobileExpiry() {
+  if (!mobileLogin() || !state.token || !state.data || !state.mobileDeadline || Date.now() < state.mobileDeadline) return false;
+  endSession("Signed out after 48 hours of inactivity.", true);
+  return true;
+}
 function idleTimeoutMinutes() {
+  if (mobileLogin()) return 2880;
   const configured = Number(state.data && state.data.settings && state.data.settings.sessionIdleMinutes);
   if (ALLOWED_IDLE_TIMEOUT_MINUTES.includes(configured)) return configured;
   return adjustableIdleTimeoutSupported() ? DEFAULT_IDLE_TIMEOUT_MINUTES : LEGACY_IDLE_TIMEOUT_MINUTES;
 }
 function idleTimeoutLabel(minutes) {
   const value = Number(minutes) || DEFAULT_IDLE_TIMEOUT_MINUTES;
+  if (value === 2880) return "48 hours";
   if (value === 60) return "1 hour";
   if (value === 120) return "2 hours";
   return value + " minutes";
@@ -593,13 +603,16 @@ function showLogin() {
 }
 
 function bindSessionSafety() {
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) checkMobileExpiry();
+  });
   ["pointerdown", "pointermove", "keydown", "touchstart", "scroll"].forEach(function (eventName) {
     window.addEventListener(eventName, recordActivity, { passive: true });
   });
   window.addEventListener("pagehide", leaveDashboard);
   window.addEventListener("beforeunload", leaveDashboard);
   window.addEventListener("pageshow", function (event) {
-    if (!event.persisted) return;
+    if (!event.persisted || checkMobileExpiry()) return;
     if (!state.token) { showLogin(); return; }
     resetIdleTimer();
     startDashboardClock();
@@ -607,9 +620,10 @@ function bindSessionSafety() {
 }
 
 function recordActivity() {
+  if (checkMobileExpiry()) return;
   if (!state.token || !state.data) return;
   const now = Date.now();
-  if (now - state.lastActivityResetAt >= 1000) { state.lastActivityResetAt = now; resetIdleTimer(); }
+  if (now - state.lastActivityResetAt >= 1000) { state.lastActivityResetAt = now; state.mobileDeadline = 0; resetIdleTimer(); }
   if (now - state.lastKeepAliveAt >= KEEP_ALIVE_INTERVAL_MS) {
     state.lastKeepAliveAt = now;
     api("keepAlive", {}).catch(handleSessionError);
@@ -620,12 +634,18 @@ function resetIdleTimer() {
   stopIdleTimer();
   if (!state.token || !state.data) return;
   const minutes = idleTimeoutMinutes();
+  if (mobileLogin()) {
+    if (!state.mobileDeadline) state.mobileDeadline = Date.now() + minutes * 60000;
+    state.idleTimer = setTimeout(checkMobileExpiry, Math.max(0, state.mobileDeadline - Date.now()));
+    return;
+  }
   state.idleTimer = setTimeout(function () { endSession("Signed out after " + idleTimeoutLabel(minutes) + " of inactivity.", true); }, minutes * 60 * 1000);
 }
 
 function stopIdleTimer() { if (state.idleTimer) clearTimeout(state.idleTimer); state.idleTimer = null; }
 
 function clearLocalSession() {
+  state.mobileDeadline = 0;
   stopIdleTimer();
   state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
   renderFamilyFinancialReport();
@@ -1797,7 +1817,7 @@ async function login(event) {
   showLoading("Signing you in…");
   try {
     const identifier = $("loginUsername").value.trim();
-    const result = await api("login", { identifier: identifier, password: $("loginPassword").value });
+    const result = await api("login", { mobileSession: mobileLogin(), identifier: identifier, password: $("loginPassword").value });
     completeLogin(result, identifier);
   } catch (error) { toast(error.message, "error"); }
   finally { hideLoading(); }
@@ -1826,7 +1846,7 @@ async function verifyLoginOtp() {
   if (!identifier || code.length !== 6) return toast("Enter the 6-digit OTP you received.", "error");
   showLoading("Verifying your OTP…");
   try {
-    const result = await api("verifyLoginOtp", { identifier: identifier, code: code, channel: state.otpChannel || $("loginOtpChannel").value });
+    const result = await api("verifyLoginOtp", { mobileSession: mobileLogin(), identifier: identifier, code: code, channel: state.otpChannel || $("loginOtpChannel").value });
     completeLogin(result, identifier);
   } catch (error) { toast(error.message, "error"); }
   finally { hideLoading(); }

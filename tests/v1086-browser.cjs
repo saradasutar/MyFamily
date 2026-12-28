@@ -149,7 +149,10 @@ async function main(){
   assert.equal(await page.locator('#recurringStatusFilter').inputValue(),'OVERDUE');
   assert(await page.locator('.recurring-panel:not(.section-collapsed)').isVisible());
   assert.equal(await page.locator('.recurring-view-row').count(),1);
-  assert((await page.locator('.recurring-view-row').innerText()).includes('Overdue bills'));
+  const dueRow=page.locator('.recurring-view-row');
+  const dueText=await dueRow.textContent();
+  assert(dueText.includes('Overdue bills'),'Expected exact overdue record; got '+dueText+'; browser state: '+JSON.stringify(await page.evaluate(()=>({recurring:state.data.recurringExpenses.map(x=>({title:x.title,nextDueDate:x.nextDueDate})),filter:document.getElementById('recurringStatusFilter').value}))));
+  await dueRow.getByText('Overdue bills',{exact:true}).waitFor({state:'visible',timeout:5000});
   await page.locator('#sidebar [data-view="home"]').click();
   await page.locator('#familyFinancialReport summary').click();
   await desktopNav.click();

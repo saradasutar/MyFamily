@@ -37,7 +37,7 @@ async function checkWidth(page,label){
 async function main(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  async function setup(viewport,perms,filename){
    const data=fixture(perms),requests=[],errors=[];
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
@@ -88,6 +88,34 @@ async function main(){
   assert(desktopNavHit,'Desktop expenditure navigation is not covered or clipped');
   await page.screenshot({path:path.join(out,'desktop-viewport.png')});
   await page.screenshot({path:path.join(out,'desktop-home.png'),fullPage:true});
+  await page.locator('#familyFinancialReport summary').click();
+  await page.locator('#familyReportContent .fr-kpis').waitFor();
+  assertMoney(await page.locator('#familyReportContent .fr-kpi strong').nth(2).innerText(),700);
+  assert((await page.locator('.fr-budget').innerText()).includes('1,100'));
+  const comparisonText=await page.locator('.fr-comparisons').textContent();
+  assert(comparisonText.includes('Demo Member'),'Member comparison text: '+comparisonText+'; state: '+JSON.stringify(await page.evaluate(()=>({members:state.data.members,report:getFamilyReport().members}))));
+  assert.equal(await page.locator('.fr-trend-row').count(),12);
+  await page.locator('#familyReportMode').selectOption('year');
+  assertMoney(await page.locator('#familyReportContent .fr-kpi strong').nth(2).innerText(),650);
+  await page.locator('#familyReportMode').selectOption('month');
+  await checkWidth(page,'Desktop financial report');
+  assert(await page.locator('.fr-table-wrap').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),'Desktop comparison amounts must fit without horizontal scrolling');
+  await page.locator('#familyFinancialReport').screenshot({path:path.join(out,'desktop-financial-report.png')});
+  const popupPromise=context.waitForEvent('page');
+  await page.locator('#familyReportPrint').click();
+  const print=await popupPromise;
+  await print.locator('h1').waitFor();
+  assert((await print.locator('body').innerText()).includes('Demo Family · Financial report'));
+  assert.equal(await print.locator('[data-finance-payment-filter]').count(),0);
+  await print.close();
+  await page.locator('[data-finance-payment-filter="OVERDUE"]').click();
+  await page.locator('#view-expenses.active').waitFor();
+  assert.equal(await page.locator('#recurringStatusFilter').inputValue(),'OVERDUE');
+  assert(await page.locator('.recurring-panel:not(.section-collapsed)').isVisible());
+  assert.equal(await page.locator('.recurring-view-row').count(),1);
+  assert((await page.locator('.recurring-view-row').innerText()).includes('Overdue bills'));
+  await page.locator('#sidebar [data-view="home"]').click();
+  await page.locator('#familyFinancialReport summary').click();
   await desktopNav.click();
   await page.locator('#view-expenses.active').waitFor();
   assert.equal(await page.locator('#expenseRows tr').count(),3);
@@ -124,6 +152,12 @@ async function main(){
   await page.locator('#sidebar [data-view="home"]').click();
   assert(!await page.locator('#sidebar.open').count());
   await page.screenshot({path:path.join(out,'mobile-home.png'),fullPage:true});
+  await page.locator('#familyFinancialReport summary').click();
+  await page.locator('#familyReportContent .fr-kpis').waitFor();
+  await checkWidth(page,'Mobile financial report');
+  assert(await page.locator('.fr-table-wrap').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),'Mobile comparison amounts must fit without horizontal scrolling');
+  await page.locator('#familyFinancialReport').screenshot({path:path.join(out,'mobile-financial-report.png')});
+  await page.locator('#familyFinancialReport summary').click();
   await page.locator('.finance-spend button').click();
   await page.locator('#expenseMobileCards .expense-compact-record').first().waitFor();
   assert((await page.locator('#expenseMobileCards .expense-compact-record').first().innerText()).includes('Newest groceries'));
@@ -142,10 +176,18 @@ async function main(){
   assert(!await page.locator('.finance-target').isVisible());
   assert.equal(await page.locator('#monthIncome').textContent(),'—');
   assert(!(await page.locator('#activityList').innerText()).includes('Private income demo'));
+  await page.locator('#familyFinancialReport summary').click();
+  await page.locator('#familyReportContent .fr-kpis').waitFor();
+  assert.equal(await page.locator('#familyReportContent .fr-kpi').count(),1);
+  assert(!(await page.locator('#familyReportContent').innerText()).includes('Net cash flow'));
+  assert(!(await page.locator('#familyReportContent').innerText()).includes('Recorded income'));
+
   await page.evaluate(()=>{document.getElementById('globalSearch').value='Private income';renderGlobalSearch();});
   assert(!(await page.locator('#globalSearchResults').textContent()).includes('Private income demo'));
   assert.deepEqual(errors,[]);
-  console.log('PASS limited member home and search do not reveal hidden financial data');
+  await page.evaluate(()=>{clearLocalSession();});
+  assert.equal(await page.locator('#familyReportContent').textContent(),'');
+  console.log('PASS limited member home, report, search and logout retain privacy');
   await context.close();
  }finally{await browser.close();}
 }

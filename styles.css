@@ -2375,7 +2375,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 @media(max-width:760px){#view-home .family-noticeboard{order:1;margin:0}.family-noticeboard-head{padding:7px 9px}.notice-list{padding:5px 7px}.notice-line{padding:6px 7px;gap:5px}.notice-copy strong{font-size:.77rem}.notice-copy p{font-size:.72rem}.notice-actions button{padding:4px 6px;min-height:30px}}
 
 /* v1.0.89: compact, configurable one-tap quick entry */
-#mobileQuickAddButton.quick-add-unavailable { visibility:hidden; pointer-events:none; }
+#mobileQuickAddButton.quick-add-unavailable { visibility:hidden!important; opacity:0!important; pointer-events:none; transition:none!important; }
 .quick-add-dialog { width:min(480px,calc(100vw - 24px)); }
 .quick-add-dialog .modal-head { align-items:center; }
 .quick-add-dialog .modal-head h3 { font-size:1.05rem; }
@@ -2429,7 +2429,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .quick-expense-mode .expense-save-primary { background:linear-gradient(135deg,#168b7e,#0a6c66);border-color:#16786e;box-shadow:0 5px 14px #137c6930; }
 .quick-expense-mode #expenseSaveAnother { color:#5d47a5;background:#f2effb;border-color:#dcd3f5; }
 @media(max-width:720px) {
-  #expenseDialog:has(.quick-expense-mode) { width:calc(100% - 12px);max-height:calc(100dvh - 12px); }
+  #expenseDialog:has(.quick-expense-mode) { width:100%;max-height:calc(100dvh - 12px); }
   .quick-add-dialog { max-height:calc(100dvh - 12px); }
   .quick-add-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .quick-add-grid > button { min-height:62px; }
@@ -2440,3 +2440,10 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 }
 .quick-expense-mode #expenseSaveAnother { grid-column:1;grid-row:1; }
 .quick-expense-mode .expense-save-primary { grid-column:2;grid-row:1; }
+@media(max-width:720px) {
+  #mobileBottomNav [data-view="home"] { grid-column:1;grid-row:1; }
+  #mobileBottomNav [data-view="dates"] { grid-column:2;grid-row:1; }
+  #mobileQuickAddButton { grid-column:3;grid-row:1; }
+  #mobileBottomNav [data-view="expenses"] { grid-column:4;grid-row:1; }
+  #mobileMoreButton { grid-column:5;grid-row:1; }
+}

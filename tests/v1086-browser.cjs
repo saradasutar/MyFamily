@@ -279,8 +279,8 @@ async function main(){
   assert.equal(await page.locator('[data-quick-add-setting]:checked').inputValue(),'expense');
   await page.locator('[data-quick-add-setting][value="reminder"]').check();
   await page.locator('[data-quick-add-setting][value="notice"]').check();
-  await page.locator('#quickAddSettingsForm button[type="submit"]').click();
   await page.locator('#quickAddAdminPanel').screenshot({path:path.join(out,'admin-quick-add-settings.png')});
+  await page.locator('#quickAddSettingsForm button[type="submit"]').click();
   assert.deepEqual(await page.evaluate(()=>getQuickAddChoices()),['expense','reminder','notice']);
   await page.locator('#mobileQuickAddButton').click();
   await page.locator('#quickAddDialog[open]').waitFor();
@@ -299,7 +299,10 @@ async function main(){
   assert(!await page.locator('#quickAddDialog').isVisible());
   await page.locator('#expenseDialog .modal-close').click();
   await page.evaluate(()=>{state.data.user.permissions=['INCOME'];renderAll();});
-  assert(!await page.locator('#mobileQuickAddButton').isVisible());
+  const noShortcut=await page.evaluate(()=>({actions:availableQuickAddActions().map(x=>x.id),disabled:document.getElementById('mobileQuickAddButton').disabled,role:state.data.user.role,permissions:state.data.user.permissions}));
+  assert.deepEqual(noShortcut.actions,[],JSON.stringify(noShortcut));
+  assert(noShortcut.disabled,JSON.stringify(noShortcut));
+  await page.locator('#mobileQuickAddButton').waitFor({state:'hidden',timeout:5000});
   // Re-enter authorized admin settings, restore default.
   await page.evaluate(()=>{state.data.user.role='ADMIN';renderAll();goTo('admin');});
   await page.locator('#quickAddReset').click();

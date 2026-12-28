@@ -99,6 +99,7 @@ async function main(){
   assertMoney(await page.locator('#familyReportContent .fr-kpi strong').nth(2).innerText(),650);
   await page.locator('#familyReportMode').selectOption('month');
   await checkWidth(page,'Desktop financial report');
+  assert(await page.locator('.fr-table-wrap').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),'Desktop comparison amounts must fit without horizontal scrolling');
   await page.locator('#familyFinancialReport').screenshot({path:path.join(out,'desktop-financial-report.png')});
   const popupPromise=context.waitForEvent('page');
   await page.locator('#familyReportPrint').click();
@@ -154,6 +155,7 @@ async function main(){
   await page.locator('#familyFinancialReport summary').click();
   await page.locator('#familyReportContent .fr-kpis').waitFor();
   await checkWidth(page,'Mobile financial report');
+  assert(await page.locator('.fr-table-wrap').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),'Mobile comparison amounts must fit without horizontal scrolling');
   await page.locator('#familyFinancialReport').screenshot({path:path.join(out,'mobile-financial-report.png')});
   await page.locator('#familyFinancialReport summary').click();
   await page.locator('.finance-spend button').click();

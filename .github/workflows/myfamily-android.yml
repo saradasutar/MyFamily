@@ -1,0 +1,43 @@
+name: MyFamily Android test build
+on:
+  pull_request:
+    paths: ['android/**', '.github/workflows/myfamily-android.yml']
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/myfamily-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android 36 build tools
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile test APK and unsigned release bundle
+        run: gradle -p android --no-daemon :app:assembleDebug :app:bundleRelease
+      - name: Verify Android package and test signing
+        run: |
+          mkdir -p android-output
+          cp android/app/build/outputs/apk/debug/app-debug.apk android-output/MyFamily-1.0.0-Test.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab android-output/MyFamily-1.0.0-Unsigned.aab
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose android-output/MyFamily-1.0.0-Test.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging android-output/MyFamily-1.0.0-Test.apk | tee android-output/package-info.txt
+          grep -F "name='com.sutartech.myfamily.preview'" android-output/package-info.txt
+          grep -F "targetSdkVersion:'36'" android-output/package-info.txt
+          (cd android-output && sha256sum *.apk *.aab > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyFamily-Android-Test
+          path: android-output/
+          if-no-files-found: error

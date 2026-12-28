@@ -15,9 +15,9 @@ const patch=fs.readFileSync(path.join(root,'backend-patches/MyFamily-Target-Plan
 let row={id:'T1',status:'ACTIVE',createdBy:'U1',ownerId:'ALL',updatedAt:'old',currentAmount:250000},changes,access=true;
 const be=vm.createContext({
   requireModuleAccess_:()=>{if(!access)throw Error('No module');},requireOwnerOrAdmin_:(user,item)=>{if(user.role!=='ADMIN'&&item.createdBy!==user.id)throw Error('Denied');},
-  requireRecord_:()=>({...row}),sheet_:()=>({getLastColumn:()=>1,getRange:()=>({getDisplayValues:()=>[['planJson']]})}),
+  requireRecord_:()=>({...row}),sheet_:()=>({getLastColumn:()=>11,getRange:()=>({getDisplayValues:()=>[['id','title','category','targetAmount','dueDate','ownerId','notes','updatedAt','status','createdBy','planJson']]})}),
   withLock_:fn=>fn(),updateObjectById_:(_sheet,_id,update)=>{changes=update;Object.assign(row,update);},audit_:()=>{},nowIso_:()=>'new',
-  validText_:(v,l,max)=>{v=String(v||'').trim();if(!v||v.length>max)throw Error(l);return v;},optionalText_:(v,max)=>String(v||'').slice(0,max),validOptionalDate_:v=>v||'',validDate_:v=>v,validAmount_:v=>{if(!(Number(v)>0))throw Error('Amount');return +v;},validMember_:v=>v,console
+  validText_:(v,l,max)=>{v=String(v||'').trim();if(!v||v.length>max)throw Error(l);return v;},optionalText_:(v,max)=>String(v||'').slice(0,max),validOptionalDate_:v=>v||'',validOptionalAmount_:v=>Number(v)||0,validDate_:v=>v,validAmount_:v=>{if(!(Number(v)>0))throw Error('Amount');return +v;},validMember_:v=>v,console
 });
 vm.runInContext(patch,be);
 const user={id:'U1',role:'MEMBER'},payload={id:'T1',title:'House completion',category:'Home',targetAmount:300000,dueDate:'2027-03-15',ownerId:'ALL',notes:'Test',expectedUpdatedAt:'old',plan:{status:'IN_PROGRESS',phases:[{title:'Roof',status:'COMPLETED',dueDate:''}]}};

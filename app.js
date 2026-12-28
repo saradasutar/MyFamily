@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.91";
+const FRONTEND_VERSION = "1.0.92";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -1449,9 +1449,25 @@ function bindForms() {
   $("targetForm").addEventListener("submit", saveTarget);
   ["targetStatusFilter","targetSort"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
   $("targetSearch").addEventListener("input",renderTargets);
-  $("targetAddPhase").addEventListener("click",function(){const phases=targetEditorPhases();if(phases.length<24){phases.push({title:"",dueDate:"",status:"PLANNED"});renderTargetPhaseEditor(phases);const names=all(".target-phase-name",$("targetMilestoneEditor"));names[names.length-1].focus();}});
-  $("targetTemplate").addEventListener("click",function(){const phases=targetEditorPhases();if(phases.length){toast("Remove existing phases before using the template.","error");return;}renderTargetPhaseEditor(["Planning & budget","Execution","Final review & completion"].map(function(title){return {title,dueDate:"",status:"PLANNED"};}));});
-  $("targetMilestoneEditor").addEventListener("click",function(event){const button=event.target.closest("button");if(!button)return;const phases=targetEditorPhases();if(button.hasAttribute("data-phase-remove")){const index=Number(button.dataset.phaseRemove);if(phases[index]&&phases[index].title&&!window.confirm("Remove this phase from the plan?"))return;phases.splice(index,1);}else if(button.hasAttribute("data-phase-move")){const index=Number(button.dataset.phaseIndex),next=index+Number(button.dataset.phaseMove);if(next<0||next>=phases.length)return;[phases[index],phases[next]]=[phases[next],phases[index]];}else return;renderTargetPhaseEditor(phases);});
+  $("targetJumpGoal").addEventListener("click",function(){jumpTargetEditor("goal");});
+  $("targetJumpPhases").addEventListener("click",function(){jumpTargetEditor("phases");});
+  $("targetAmount").addEventListener("input",updateTargetPhaseEditorSummary);
+  $("targetPlanStatus").addEventListener("change",updateTargetPhaseEditorSummary);
+  $("targetAddPhase").addEventListener("click",function(){const phases=targetEditorPhases();if(phases.length<24){phases.push({title:"",startDate:"",dueDate:"",budget:"",progress:0,status:"PLANNED",details:""});renderTargetPhaseEditor(phases,phases.length-1);const names=all(".target-phase-name",$("targetMilestoneEditor"));names[names.length-1].focus();}});
+  $("targetTemplate").addEventListener("click",function(){if(targetEditorPhases().length)return;renderTargetPhaseEditor(targetPhaseTemplate($("targetCategory").value));});
+  $("targetMilestoneEditor").addEventListener("input",function(event){
+    const row=event.target.closest(".target-phase-editor-row");if(!row)return;
+    const progress=row.querySelector(".target-phase-progress"),status=row.querySelector(".target-phase-state");
+    if(event.target===progress&&progress.value!==""){const value=Number(progress.value);if(Number.isInteger(value)&&value>=0&&value<=100)status.value=value===100?"COMPLETED":value===0?"PLANNED":"IN_PROGRESS";}
+    updateTargetPhaseEditorSummary();
+  });
+  $("targetMilestoneEditor").addEventListener("change",function(event){
+    if(!event.target.matches(".target-phase-state"))return;
+    const row=event.target.closest(".target-phase-editor-row"),progress=row.querySelector(".target-phase-progress");
+    if(event.target.value==="COMPLETED")progress.value=100;else if(event.target.value==="PLANNED")progress.value=0;else if(Number(progress.value)===100)progress.value=0;
+    updateTargetPhaseEditorSummary();
+  });
+  $("targetMilestoneEditor").addEventListener("click",function(event){const button=event.target.closest("button");if(!button)return;const phases=targetEditorPhases();let active=0;if(button.hasAttribute("data-phase-remove")){const index=Number(button.dataset.phaseRemove);if(phases[index]&&phases[index].title&&!window.confirm("Remove this phase from the plan?"))return;phases.splice(index,1);active=Math.min(index,phases.length-1);}else if(button.hasAttribute("data-phase-move")){const index=Number(button.dataset.phaseIndex),next=index+Number(button.dataset.phaseMove);if(next<0||next>=phases.length)return;[phases[index],phases[next]]=[phases[next],phases[index]];active=next;}else return;renderTargetPhaseEditor(phases,active);});
   $("contributionForm").addEventListener("submit", saveContribution);
   $("dateForm").addEventListener("submit", saveImportantDate);
   $("photoForm").addEventListener("submit", savePhoto);
@@ -1619,6 +1635,7 @@ function bindActions() {
     if (action === "delete-income") confirmDelete("deleteIncome", id, "Delete this income entry?");
     if (action === "contribute") openContribution(id);
     if (action === "edit-target") editTarget(id);
+    if (action === "plan-target") editTarget(id,true);
     if (action === "delete-target") { const item=state.data.targets.find(function(x){return x.id===id;}); if(item&&mayDelete(item)) confirmDelete("deleteTarget", id, "Permanently delete this target and its contribution history?"); }
     if (action === "edit-date") editImportantDate(id);
     if (action === "delete-date") confirmDelete("deleteImportantDate", id, "Delete this reminder?");
@@ -2137,15 +2154,18 @@ async function saveTarget(event) {
   $("targetSaveButton").disabled=true;
   try {
   if(!hasModuleAccess("TARGETS"))return;
+  if(!$("targetTitle").disabled){for(const field of all("input,select,textarea",$("targetFinancialFields"))){if(!field.checkValidity()){field.reportValidity();return;}}}
   const payload={title:$("targetTitle").value.trim(),targetAmount:$("targetAmount").value,dueDate:$("targetDueDate").value,category:$("targetCategory").value,ownerId:$("targetOwner").value,notes:$("targetNotes").value.trim()};
   const id=$("targetEditId").value;
   if(!id){await mutate("createTarget",payload,"Target created. Open Edit plan to add phases.","targetDialog");return;}
   const item=state.data.targets.find(function(x){return x.id===id;});if(!item||!mayDelete(item))return;
-  const raw={status:$("targetPlanStatus").value,phases:targetEditorPhases()};
-  if(raw.phases.some(function(p){return !p.title;}))return toast("Enter a name for every phase.","error");
+  const raw={version:2,status:$("targetPlanStatus").value,phases:targetEditorPhases()};
+  const invalidIndex=raw.phases.findIndex(function(p){return !p.title||p.startDate&&p.dueDate&&p.startDate>p.dueDate||p.budget!==""&&(!Number.isFinite(Number(p.budget))||Number(p.budget)<0||Number(p.budget)>100000000000)||p.progress===""||!Number.isInteger(Number(p.progress))||Number(p.progress)<0||Number(p.progress)>100;});
+  if(invalidIndex>=0){const row=all(".target-phase-editor-row",$("targetMilestoneEditor"))[invalidIndex];row.open=true;row.scrollIntoView({block:"center"});return toast("Phase "+(invalidIndex+1)+": check name, dates, budget and progress (0–100).","error");}
   if(raw.status==="COMPLETED"&&raw.phases.some(function(p){return p.status!=="COMPLETED";}))return toast("Complete all phases before marking the target completed.","error");
   const plan=normalizeTargetPlan(raw);
   if(targetPlansSynced()){
+    if(!targetDetailedPlansSynced()){plan.version=1;plan.phases=plan.phases.map(function(p){return {title:p.title,dueDate:p.dueDate,status:p.status};});}
     const result=await mutate("updateTargetPlan",Object.assign(payload,{id,plan,expectedUpdatedAt:$("targetEditId").dataset.updatedAt||""}),"Target and completion plan updated.","targetDialog");
     if(result){try{localStorage.removeItem(localTargetPlanKey(id));}catch(error){}}
   }else{
@@ -3368,10 +3388,26 @@ function normalizeTargetPlan(raw) {
   if(typeof raw==="string"){try{raw=JSON.parse(raw);}catch(error){raw={};}}
   raw=raw&&typeof raw==="object"?raw:{};
   const statuses=["PLANNED","IN_PROGRESS","COMPLETED"];
-  const phases=(Array.isArray(raw.phases)?raw.phases:[]).slice(0,24).map(function(p){return {title:String(p&&p.title||"").trim().slice(0,80),dueDate:/^\d{4}-\d{2}-\d{2}$/.test(String(p&&p.dueDate||""))?String(p.dueDate):"",status:statuses.includes(p&&p.status)?p.status:"PLANNED"};}).filter(function(p){return p.title;});
+  const date=function(value){return /^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?String(value):"";};
+  const phases=(Array.isArray(raw.phases)?raw.phases:[]).slice(0,24).map(function(p){
+    p=p&&typeof p==="object"?p:{};
+    const status=statuses.includes(p.status)?p.status:"PLANNED";
+    const progress=status==="COMPLETED"?100:status==="PLANNED"?0:Math.max(0,Math.min(99,Math.round(Number(p.progress)||0)));
+    const budget=Math.max(0,Math.min(100000000000,Math.round((Number(p.budget)||0)*100)/100));
+    return {title:String(p.title||"").trim().slice(0,80),startDate:date(p.startDate),dueDate:date(p.dueDate),budget,progress,status,details:String(p.details||"").trim().slice(0,300)};
+  }).filter(function(p){return p.title;});
   let status=statuses.includes(raw.status)?raw.status:"PLANNED";
   if(status==="COMPLETED"&&phases.some(function(p){return p.status!=="COMPLETED";}))status="IN_PROGRESS";
-  return {status,phases};
+  if(status==="PLANNED"&&phases.some(function(p){return p.status!=="PLANNED";}))status="IN_PROGRESS";
+  return {version:2,status,phases};
+}
+function targetPhaseMetrics(plan,targetAmount){
+  const phases=plan.phases||[],count=phases.length;
+  const budgetCents=phases.reduce(function(sum,p){return sum+Math.round((Number(p.budget)||0)*100);},0);
+  const targetCents=Math.round((Number(targetAmount)||0)*100);
+  const progress=count?Math.round(phases.reduce(function(sum,p){return sum+Number(p.progress||0);},0)/count):plan.status==="COMPLETED"?100:0;
+  const done=phases.filter(function(p){return p.status==="COMPLETED";}).length;
+  return {count,done,progress,budget:budgetCents/100,unallocated:Math.max(0,targetCents-budgetCents)/100,overallocated:Math.max(0,budgetCents-targetCents)/100};
 }
 function targetPlansSynced(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=1);}
 function localTargetPlanKey(id){return "myfamily-target-plan-v1:"+encodeURIComponent(state.data.user.id)+":"+encodeURIComponent(id);}
@@ -3400,41 +3436,77 @@ function renderTargets(){
   const visible=entries.filter(function(e){const x=e.item;return (!query||normalize([x.title,x.category,memberName(x.ownerId),x.notes].join(" ")).includes(query))&&(!filter||(filter==="funding"&&!e.funding.funded)||(filter==="funded"&&e.funding.funded)||(filter==="progress"&&e.plan.status==="IN_PROGRESS")||(filter==="completed"&&e.plan.status==="COMPLETED")||(filter==="overdue"&&e.due.days!==null&&e.due.days<0&&e.plan.status!=="COMPLETED"));});
   visible.sort(function(a,b){if(sort==="newest")return String(b.item.createdAt||"").localeCompare(String(a.item.createdAt||""));if(sort==="remaining")return b.funding.remaining-a.funding.remaining;return String(a.item.dueDate||"9999").localeCompare(String(b.item.dueDate||"9999"));});
   $("targetGrid").innerHTML=visible.map(function(e){
-    const x=e.item,f=e.funding,p=e.plan,phaseCount=p.phases.length,phasePct=phaseCount?Math.round(e.done/phaseCount*100):0;
+    const x=e.item,f=e.funding,p=e.plan,phaseMetrics=targetPhaseMetrics(p,x.targetAmount),phaseCount=phaseMetrics.count,phasePct=phaseMetrics.progress;
     const financialLabel=f.surplus>0?"Overfunded":f.funded?"Funded":f.saved>0?"Funding":"Not funded";
-    const phaseRows=p.phases.map(function(phase){const tone=phase.status==="COMPLETED"?"green":phase.status==="IN_PROGRESS"?"teal":"neutral";return '<li><span class="target-phase-dot target-tone-'+tone+'">'+(phase.status==="COMPLETED"?"✓":phase.status==="IN_PROGRESS"?"↗":"○")+'</span><div><strong>'+h(phase.title)+'</strong>'+(phase.dueDate?'<small>'+h(formatDate(phase.dueDate))+'</small>':"")+'</div><span class="target-phase-status">'+h(targetPlanLabel(phase.status))+'</span></li>';}).join("");
+    const phaseRows=p.phases.map(function(phase){const tone=phase.status==="COMPLETED"?"green":phase.status==="IN_PROGRESS"?"teal":"neutral";const dates=[phase.startDate,phase.dueDate].filter(Boolean).map(formatDate).join(" → ");return '<li><span class="target-phase-dot target-tone-'+tone+'">'+(phase.status==="COMPLETED"?"✓":phase.status==="IN_PROGRESS"?"↗":"○")+'</span><div><strong>'+h(phase.title)+'</strong>'+(dates?'<small>'+h(dates)+'</small>':"")+(phase.budget?'<small>Budget '+h(money(phase.budget))+'</small>':"")+(phase.details?'<p class="target-phase-work">'+h(phase.details)+'</p>':"")+'</div><span class="target-phase-status">'+h(targetPlanLabel(phase.status))+' · '+phase.progress+'%</span></li>';}).join("");
     const edit=mayDelete(x),localPlan=(!targetPlansSynced()||!x.planJson)&&!!localTargetPlan(x);
     return '<article class="target-card target-planner-card" data-target-id="'+h(x.id)+'"><div class="target-card-heading"><div class="target-card-category"><span class="target-category-icon">'+h(({Home:"⌂",Travel:"✈",Savings:"₹",Education:"▤",Health:"✚",Purchase:"◇",Celebration:"✦"})[x.category]||"◎")+'</span><span>'+h(x.category||"Family goal")+' · '+h(memberName(x.ownerId))+'</span></div><span class="target-chip target-tone-'+e.due.tone+'">'+h(e.due.label)+'</span></div><h3>'+h(x.title)+'</h3><div class="target-due-date">'+(x.dueDate?'Due '+h(formatDate(x.dueDate)):"No date set")+'</div>'+
       '<div class="target-funding-block"><div class="target-section-label"><strong>Funding</strong><span class="target-chip target-tone-'+(f.funded?"green":"purple")+'">'+h(financialLabel)+' · '+f.percent+'%</span></div><div class="target-funding-values"><div><small>Saved</small><strong>'+h(money(f.saved))+'</strong></div><div><small>Target</small><strong>'+h(money(f.target))+'</strong></div></div><div class="target-progress-track" role="progressbar" aria-label="Funding" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+f.bar+'"><div class="target-progress-fill '+(f.funded?"funded":"")+'" style="width:'+f.bar+'%"></div></div><div class="target-funding-balance '+(f.surplus?"positive":"")+'">'+h(f.surplus?money(f.surplus)+" surplus":f.funded?"Funding goal reached":money(f.remaining)+" still needed")+'</div></div>'+
-      '<div class="target-completion-block"><div class="target-section-label"><strong>Completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details"><summary>'+e.done+' of '+phaseCount+' phases complete · '+phasePct+'%</summary><ol>'+phaseRows+'</ol></details>':'<small class="target-no-phases">No phases added'+(edit?" · Edit plan to get started.":".")+'</small>')+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+
-      (x.notes?'<details class="target-notes"><summary>Notes</summary><p>'+h(x.notes)+'</p></details>':"")+'<div class="target-planner-actions"><button class="primary-button" data-action="contribute" data-id="'+h(x.id)+'">＋ Add savings</button>'+(edit?'<button class="secondary-button target-edit-button" data-action="edit-target" data-id="'+h(x.id)+'">✎ Edit plan</button><details class="target-more"><summary aria-label="More target actions">⋯</summary><button class="danger-button" data-action="delete-target" data-id="'+h(x.id)+'">Delete target</button></details>':"")+'</div></article>';
+      '<div class="target-completion-block"><div class="target-section-label"><strong>Completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details"><summary>'+e.done+' of '+phaseCount+' phases complete · '+phasePct+'% work</summary><ol>'+phaseRows+'</ol></details>':'<small class="target-no-phases">No phases added'+(edit?" · Tap Phases to plan.":".")+'</small>')+(phaseCount&&phaseMetrics.budget>0?'<small class="target-plan-budget">Phase budget '+h(money(phaseMetrics.budget))+' · '+h(phaseMetrics.overallocated?money(phaseMetrics.overallocated)+" over target":money(phaseMetrics.unallocated)+" unallocated")+'</small>':"")+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+
+      (x.notes?'<details class="target-notes"><summary>Notes</summary><p>'+h(x.notes)+'</p></details>':"")+'<div class="target-planner-actions"><button class="primary-button" data-action="contribute" data-id="'+h(x.id)+'">＋ Savings</button>'+(edit?'<button class="secondary-button target-edit-button" data-action="edit-target" data-id="'+h(x.id)+'">✎ Edit</button><button class="secondary-button target-phases-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Phases</button><details class="target-more"><summary aria-label="More target actions">⋯</summary><button class="danger-button" data-action="delete-target" data-id="'+h(x.id)+'">Delete target</button></details>':"")+'</div></article>';
   }).join("");
   $("targetEmpty").classList.toggle("hidden",visible.length>0);
   $("targetEmpty").querySelector("h3").textContent=items.length?"No matching targets":"No targets yet";
   $("targetEmpty").querySelector("p").textContent=items.length?"Try changing the filters or search.":"Create the first savings, purchase or family goal.";
 }
+function targetDetailedPlansSynced(){return !!(state.data&&Number(state.data.targetPlanningVersion)>=2);}
 function targetEditorPhases(){
-  return all(".target-phase-editor-row",$("targetMilestoneEditor")).map(function(row){return {title:row.querySelector(".target-phase-name").value.trim(),dueDate:row.querySelector(".target-phase-date").value,status:row.querySelector(".target-phase-state").value};});
+  return all(".target-phase-editor-row",$("targetMilestoneEditor")).map(function(row){return {title:row.querySelector(".target-phase-name").value.trim(),startDate:row.querySelector(".target-phase-start").value,dueDate:row.querySelector(".target-phase-date").value,budget:row.querySelector(".target-phase-budget").value,progress:row.querySelector(".target-phase-progress").value,status:row.querySelector(".target-phase-state").value,details:row.querySelector(".target-phase-description").value.trim()};});
 }
-function renderTargetPhaseEditor(phases){
-  $("targetMilestoneEditor").innerHTML=phases.map(function(p,i){return '<div class="target-phase-editor-row"><div class="target-phase-editor-heading"><strong>Phase '+(i+1)+'</strong><div><button type="button" data-phase-move="-1" data-phase-index="'+i+'" aria-label="Move phase up" '+(i===0?"disabled":"")+'>↑</button><button type="button" data-phase-move="1" data-phase-index="'+i+'" aria-label="Move phase down" '+(i===phases.length-1?"disabled":"")+'>↓</button><button type="button" data-phase-remove="'+i+'" aria-label="Remove phase">×</button></div></div><label>Name<input class="target-phase-name" required maxlength="80" value="'+h(p.title||"")+'" placeholder="e.g. Materials and approvals"></label><div class="two-fields"><label>Due date<input class="target-phase-date" type="date" value="'+h(p.dueDate||"")+'"></label><label>Status<select class="target-phase-state">'+["PLANNED","IN_PROGRESS","COMPLETED"].map(function(status){return '<option value="'+status+'" '+(p.status===status?"selected":"")+'>'+h(targetPlanLabel(status))+'</option>';}).join("")+'</select></label></div></div>';}).join("");
-  $("targetAddPhase").disabled=phases.length>=24;
+function targetPhaseEditorSummary(row,i){
+  const name=row.querySelector(".target-phase-name").value.trim();
+  const status=row.querySelector(".target-phase-state").value;
+  const budget=Number(row.querySelector(".target-phase-budget").value)||0;
+  const progress=Number(row.querySelector(".target-phase-progress").value)||0;
+  row.querySelector(".target-phase-summary-title").textContent=name||"Phase "+(i+1)+" · Enter name";
+  row.querySelector(".target-phase-summary-meta").textContent=targetPlanLabel(status)+" · "+progress+"%"+(budget>0?" · "+money(budget):"");
+}
+function updateTargetPhaseEditorSummary(){
+  const rows=all(".target-phase-editor-row",$("targetMilestoneEditor")),phases=targetEditorPhases();
+  rows.forEach(targetPhaseEditorSummary);
+  const plan={status:$("targetPlanStatus").value,phases:phases.map(function(p){return Object.assign({},p,{budget:Number(p.budget)||0,progress:Number(p.progress)||0});})};
+  const m=targetPhaseMetrics(plan,$("targetAmount").value);
+  $("targetPhaseCount").textContent=m.count;
+  $("targetPhaseEmpty").classList.toggle("hidden",m.count>0);
+  $("targetPhaseBudgetSummary").innerHTML='<div><small>Phase budgets</small><strong>'+h(money(m.budget))+'</strong></div><div><small>'+(m.overallocated?"Over target":"Unallocated")+'</small><strong class="'+(m.overallocated?"target-overallocated":"")+'">'+h(money(m.overallocated||m.unallocated))+'</strong></div><div><small>Work progress</small><strong>'+m.progress+'%</strong></div>';
+  $("targetTemplate").classList.toggle("hidden",m.count>0);
+  $("targetAddPhase").disabled=m.count>=24;
+}
+function renderTargetPhaseEditor(phases,openIndex){
+  const advanced=targetDetailedPlansSynced()||!targetPlansSynced(),disabled=advanced?"":" disabled";
+  $("targetMilestoneEditor").innerHTML=phases.map(function(p,i){
+    const progress=p.progress===undefined?(p.status==="COMPLETED"?100:0):p.progress;
+    return '<details class="target-phase-editor-row" '+(i===(openIndex===undefined?0:openIndex)?"open":"")+'><summary><span class="target-phase-number">'+(i+1)+'</span><span class="target-phase-summary-copy"><strong class="target-phase-summary-title"></strong><small class="target-phase-summary-meta"></small></span><span class="target-phase-chevron">⌄</span></summary><div class="target-phase-editor-body"><div class="target-phase-editor-heading"><strong>Phase '+(i+1)+' details</strong><div><button type="button" data-phase-move="-1" data-phase-index="'+i+'" aria-label="Move phase up" '+(i===0?"disabled":"")+'>↑</button><button type="button" data-phase-move="1" data-phase-index="'+i+'" aria-label="Move phase down" '+(i===phases.length-1?"disabled":"")+'>↓</button><button type="button" data-phase-remove="'+i+'" aria-label="Remove phase">×</button></div></div>'+
+    '<label>Phase name<input class="target-phase-name" maxlength="80" value="'+h(p.title||"")+'" placeholder="e.g. Roof and waterproofing"></label><div class="target-phase-fields"><label>Estimated budget<input class="target-phase-budget" type="number" min="0" max="100000000000" step="0.01" inputmode="decimal" value="'+h(p.budget||"")+'" placeholder="₹ 0.00"'+disabled+'></label><label>Work progress (%)<input class="target-phase-progress" type="number" min="0" max="100" step="1" inputmode="numeric" value="'+h(progress)+'"'+disabled+'></label></div><div class="target-phase-fields"><label>Start date<input class="target-phase-start" type="date" value="'+h(p.startDate||"")+'"'+disabled+'></label><label>Due date<input class="target-phase-date" type="date" value="'+h(p.dueDate||"")+'"></label></div><label>Status<select class="target-phase-state">'+["PLANNED","IN_PROGRESS","COMPLETED"].map(function(status){return '<option value="'+status+'" '+(p.status===status?"selected":"")+'>'+h(targetPlanLabel(status))+'</option>';}).join("")+'</select></label><label>Tasks / next action<textarea class="target-phase-description" rows="2" maxlength="300" placeholder="Work details, materials, next steps…"'+disabled+'>'+h(p.details||"")+'</textarea></label></div></details>';
+  }).join("");
+  updateTargetPhaseEditorSummary();
+}
+function targetPhaseTemplate(category){
+  const templates={Home:["Planning & budget","Materials & procurement","Construction / installation","Finishing & inspection","Final handover"],Travel:["Research & budget","Bookings & itinerary","Travel preparation","Trip completion"],Purchase:["Research & quote","Funds & order","Delivery & final check"]};
+  return (templates[category]||["Planning & budget","Execution","Final review & completion"]).map(function(title){return {title,startDate:"",dueDate:"",budget:0,progress:0,status:"PLANNED",details:""};});
+}
+function jumpTargetEditor(section){
+  const element=$(section==="phases"?"targetPlanEditor":"targetFinancialFields");
+  if(!element.classList.contains("hidden"))element.scrollIntoView({block:"start",behavior:"smooth"});
 }
 function resetTargetEditor(){
-  $("targetEditId").value="";$("targetEditId").dataset.updatedAt="";$("targetDialogTitle").textContent="New target";$("targetSaveButton").textContent="Create target";$("targetEditorNote").classList.add("hidden");$("targetPlanEditor").classList.add("hidden");$("targetFinancialFields").classList.remove("hidden");$("targetPlanStatus").value="PLANNED";renderTargetPhaseEditor([]);
+  $("targetEditId").value="";$("targetEditId").dataset.updatedAt="";$("targetDialogTitle").textContent="New target";$("targetSaveButton").textContent="Create target";$("targetEditorNote").classList.add("hidden");$("targetEditorJumps").classList.add("hidden");$("targetPlanEditor").classList.add("hidden");$("targetFinancialFields").classList.remove("hidden");$("targetPlanStatus").value="PLANNED";renderTargetPhaseEditor([]);
   ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(id){$(id).disabled=false;});
 }
-function editTarget(id){
+function editTarget(id,openPhases){
   const item=state.data.targets.find(function(x){return x.id===id;});if(!item||!hasModuleAccess("TARGETS")||!mayDelete(item))return;
   prepareNewDialog("targetDialog");
-  const synced=targetPlansSynced(),plan=targetPlanFor(item);
+  const synced=targetPlansSynced(),plan=targetPlanFor(item),draft=!item.planJson&&!!localTargetPlan(item);
   $("targetEditId").value=id;$("targetEditId").dataset.updatedAt=String(item.updatedAt||"");$("targetDialogTitle").textContent=synced?"Edit target & plan":"Edit completion plan";$("targetSaveButton").textContent=synced?"Save target & plan":"Save on this device";
   $("targetTitle").value=item.title||"";$("targetAmount").value=item.targetAmount;$("targetDueDate").value=item.dueDate||"";$("targetNotes").value=item.notes||"";
   if(!all("option",$("targetCategory")).some(function(o){return o.value===item.category;})){$("targetCategory").add(new Option(item.category||"Other",item.category||"Other"));}$("targetCategory").value=item.category||"Other";
   fillMemberSelect($("targetOwner"),item.ownerId||"ALL",true);if(!$("targetOwner").value&&item.ownerId){$("targetOwner").add(new Option(memberName(item.ownerId),item.ownerId));$("targetOwner").value=item.ownerId;}
-  $("targetEditorNote").textContent=synced?"Existing savings and contribution history are preserved.": item.title+" · "+money(item.currentAmount)+" saved of "+money(item.targetAmount)+". Financial details are read-only until the backend upgrade. This completion plan is device-only.";$("targetEditorNote").classList.remove("hidden");
+  $("targetEditorNote").textContent=synced?money(item.currentAmount)+" already saved · editing the target will not change contributions."+(draft?" Save to sync your device-only plan.":"")+(!targetDetailedPlansSynced()?" Advanced phase details require the newer backend.":""):item.title+" · "+money(item.currentAmount)+" saved. Goal amount is read-only pending backend upgrade. Phase changes stay on this device.";
+  $("targetEditorNote").classList.remove("hidden");
   ["targetTitle","targetAmount","targetDueDate","targetCategory","targetOwner","targetNotes"].forEach(function(key){$(key).disabled=!synced;});
+  $("targetEditorJumps").classList.toggle("hidden",!synced);
   $("targetFinancialFields").classList.toggle("hidden",!synced);$("targetPlanEditor").classList.remove("hidden");$("targetPlanStatus").value=plan.status;renderTargetPhaseEditor(plan.phases);openDialog("targetDialog");
+  if(openPhases&&synced)requestAnimationFrame(function(){jumpTargetEditor("phases");});
 }
 function reminderBasis(item){let value=String(item&&item.reminderBasis||item&&item.calendarSystem||"GREGORIAN").toUpperCase();if(value==="BOTH")value="GREGORIAN_SAKA";return ["GREGORIAN","SAKA","ODIA","GREGORIAN_SAKA","GREGORIAN_ODIA","SAKA_ODIA","ALL"].includes(value)?value:"GREGORIAN";}
 function reminderBasisIncludes(value,calendar){value=String(value||"").toUpperCase();return value==="ALL"||value===calendar||value.split("_").includes(calendar);}

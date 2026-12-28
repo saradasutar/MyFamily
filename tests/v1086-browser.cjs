@@ -92,7 +92,8 @@ async function main(){
   await page.locator('#familyReportContent .fr-kpis').waitFor();
   assertMoney(await page.locator('#familyReportContent .fr-kpi strong').nth(2).innerText(),700);
   assert((await page.locator('.fr-budget').innerText()).includes('1,100'));
-  assert((await page.locator('.fr-comparisons').innerText()).includes('Demo Member'));
+  const comparisonText=await page.locator('.fr-comparisons').textContent();
+  assert(comparisonText.includes('Demo Member'),'Member comparison text: '+comparisonText+'; state: '+JSON.stringify(await page.evaluate(()=>({members:state.data.members,report:getFamilyReport().members}))));
   assert.equal(await page.locator('.fr-trend-row').count(),12);
   await page.locator('#familyReportMode').selectOption('year');
   assertMoney(await page.locator('#familyReportContent .fr-kpi strong').nth(2).innerText(),650);

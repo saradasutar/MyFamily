@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.89";
+const FRONTEND_VERSION = "1.0.90";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -724,6 +724,7 @@ function fillMajorPlanLinkSelects(planSelect, phaseSelect, selectedPlanId, selec
   phaseSelect.innerHTML=majorPlanPhaseOptions(planSelect.value,selectedPhaseId,includeClosed);
   phaseSelect.value=selectedPhaseId||"";
   phaseSelect.disabled=!planSelect.value;
+  if(planSelect.id==="expenseMajorPlan")syncQuickExpenseProjectFields();
 }
 
 function expenseCategoryConfig() { return state.data && Array.isArray(state.data.expenseCategories) && state.data.expenseCategories.length ? state.data.expenseCategories : fallbackExpenseCategories(); }
@@ -902,6 +903,7 @@ function bindPremiumUpgrade() {
   window.addEventListener("storage",event=>{if(event.key===QUICK_ADD_KEY||event.key===null){renderQuickAddControls();renderQuickAddSettings();}});
   $("expenseDate").addEventListener("change",syncQuickExpenseDate);
   all("[data-expense-date-offset]").forEach(button=>button.addEventListener("click",()=>{$("expenseDate").value=quickExpenseDate(Number(button.dataset.expenseDateOffset));syncQuickExpenseDate();}));
+  all("[data-quick-expense-scope]").forEach(button=>button.addEventListener("click",()=>setQuickExpenseScope(button.dataset.quickExpenseScope)));
   all("[data-admin-jump]").forEach(function (button) {
     button.addEventListener("click", function () {
       const target = $(button.dataset.adminJump);
@@ -1020,14 +1022,50 @@ function prepareNewDialog(id) {
   if (id === "quickExpenseLinkDialog") prepareQuickExpenseLinkDialog();
 }
 
+function activeQuickExpenseProject(id) {
+  const plan=majorPlanById(id);
+  return !!(plan&&String(plan.status||"ACTIVE").toUpperCase()==="ACTIVE");
+}
+function quickExpenseScope() {
+  return $("expenseForm").dataset.quickExpenseScope==="project"?"project":"regular";
+}
+function syncQuickExpenseProjectFields() {
+  const form=$("expenseForm"),plan=$("expenseMajorPlan"),phase=$("expenseMajorPlanPhase");
+  if(!form||!plan||!phase)return;
+  const project=form.classList.contains("quick-expense-mode")&&quickExpenseScope()==="project";
+  plan.required=project;
+  if(plan.options.length)plan.options[0].textContent=project?"Choose project":"Not linked to a major plan";
+  $("expensePlanLabel").textContent=project?"Project":"Major plan (optional)";
+  $("quickExpenseNoProjects").classList.toggle("hidden",!project||((state.data||{}).majorPlans||[]).some(item=>activeQuickExpenseProject(item.id)));
+}
+function setQuickExpenseScope(mode) {
+  const form=$("expenseForm");
+  if(!form.classList.contains("quick-expense-mode"))return;
+  const scope=mode==="project"?"project":"regular";
+  form.dataset.quickExpenseScope=scope;
+  all("[data-quick-expense-scope]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.quickExpenseScope===scope)));
+  $("quickExpenseProjectSlot").classList.toggle("hidden",scope!=="project");
+  if(scope==="regular")fillMajorPlanLinkSelects($("expenseMajorPlan"),$("expenseMajorPlanPhase"),"","",false);
+  syncQuickExpenseProjectFields();
+}
 function setExpenseFormMode(mode) {
   const quick=mode==="quick",form=$("expenseForm"),details=$("expenseMoreDetails");
   if(!form||!details)return;
   form.classList.toggle("quick-expense-mode",quick);
   $("expenseQuickDates").classList.toggle("hidden",!quick);
   $("expenseSaveAnother").classList.toggle("hidden",!quick);
+  $("quickExpenseScope").classList.toggle("hidden",!quick);
   $("expenseForm").querySelector(".expense-save-primary").textContent=quick?"Save expense":"Save expenditure";
   $("expenseQuickCurrency").textContent=currencySymbols[((state.data||{}).settings||{}).currency]||"₹";
+  if(quick){
+    $("quickExpenseProjectSlot").appendChild($("expensePlanFields"));
+    setQuickExpenseScope($("expenseMajorPlan").value?"project":"regular");
+  }else{
+    $("expenseFullProjectSlot").appendChild($("expensePlanFields"));
+    $("quickExpenseProjectSlot").classList.add("hidden");
+    delete form.dataset.quickExpenseScope;
+    syncQuickExpenseProjectFields();
+  }
   syncQuickExpenseDate();
   details.open=!quick;
   if(quick&&!$("expenseId").value&&!$("expenseRecurringId").value&&!$("expenseMarkPaidId").value)$("expenseDialogTitle").textContent="Add expense";
@@ -1849,29 +1887,63 @@ async function saveMajorPlan(event) {
 
 async function saveExpense(event) {
   event.preventDefault();
-  if($("expenseForm").dataset.saving==="true")return;
-  $("expenseForm").dataset.saving="true";
-  const saveButtons=all('button[type="submit"]',$("expenseForm"));
-  saveButtons.forEach(button=>button.disabled=true);
-  try {
-  const again=event.submitter===$("expenseSaveAnother")&&$("expenseForm").classList.contains("quick-expense-mode");
-  const recurringId = $("expenseRecurringId").value;
-  const plannedId = $("expenseMarkPaidId").value;
-  const action = recurringId ? "markRecurringExpensePaid" : plannedId ? "markPlannedExpensePaid" : $("expenseId").value ? "updateExpense" : "createExpense";
-  const account=$("expenseFromAccount").value.trim();
-  const result=await mutate(action, Object.assign({
-    id: recurringId || plannedId || $("expenseId").value, date: $("expenseDate").value, amount: $("expenseAmount").value,
-    memberId: $("expenseMember").value,
-    category: $("expenseCategory").value, subcategory: $("expenseSubcategory").value.trim(),
-    sentTo: $("expenseSendTo").value.trim(), fromAccount: account,
-    reason: $("expenseReason").value.trim(), entryType: recurringId ? "RECURRING" : $("expenseEntryType").value,
-    majorPlanId: $("expenseMajorPlan").value, majorPlanPhaseId: $("expenseMajorPlanPhase").value
-  },expenseSharingPayload()), recurringId ? "Payment recorded and the next due date was calculated." : plannedId ? "Preplanned expenditure marked as paid." : "Expenditure saved.", "expenseDialog");
-  if(result&&account)localStorage.setItem(LAST_EXPENSE_ACCOUNT_KEY,account);
-  if(result&&again&&!state.dataStale&&state.data&&hasModuleAccess("EXPENSES")){
-    prepareNewDialog("expenseDialog");setExpenseFormMode("quick");openDialog("expenseDialog");
+  const form=$("expenseForm");
+  if(form.dataset.saving==="true")return;
+  const quick=form.classList.contains("quick-expense-mode"),scope=quickExpenseScope();
+  const again=event.submitter===$("expenseSaveAnother")&&quick;
+  const recurringId=$("expenseRecurringId").value,plannedId=$("expenseMarkPaidId").value;
+  const action=recurringId?"markRecurringExpensePaid":plannedId?"markPlannedExpensePaid":$("expenseId").value?"updateExpense":"createExpense";
+  const account=$("expenseFromAccount").value.trim(),date=$("expenseDate").value;
+  // Regular and project are destinations, not payment frequencies or statuses.
+  // Only project mode may attach a project to a quick expense.
+  const projectId=quick&&scope==="regular"?"":$("expenseMajorPlan").value;
+  const phaseId=projectId?$("expenseMajorPlanPhase").value:"";
+  if(quick&&scope==="project"){
+    if(!activeQuickExpenseProject(projectId)){
+      toast("Choose an active project before saving.","error");
+      $("expenseMajorPlan").focus();
+      return;
+    }
+    const phase=phaseId?majorPlanPhaseById(phaseId):null;
+    if(phaseId&&(!phase||phase.majorPlanId!==projectId||phase.active===false)){
+      toast("Choose a phase belonging to this project, or select No phase.","error");
+      $("expenseMajorPlanPhase").focus();
+      return;
+    }
   }
-  } finally { delete $("expenseForm").dataset.saving;saveButtons.forEach(button=>button.disabled=false); }
+  form.dataset.saving="true";
+  const saveButtons=all('button[type="submit"]',form);
+  saveButtons.forEach(button=>button.disabled=true);
+  try{
+    const result=await mutate(action,Object.assign({
+      id:recurringId||plannedId||$("expenseId").value,date:date,amount:$("expenseAmount").value,
+      memberId:$("expenseMember").value,
+      category:$("expenseCategory").value,subcategory:$("expenseSubcategory").value.trim(),
+      sentTo:$("expenseSendTo").value.trim(),fromAccount:account,
+      reason:$("expenseReason").value.trim(),entryType:recurringId?"RECURRING":$("expenseEntryType").value,
+      majorPlanId:projectId,majorPlanPhaseId:phaseId
+    },expenseSharingPayload()),recurringId?"Payment recorded and the next due date was calculated.":plannedId?"Preplanned expenditure marked as paid.":"Expenditure saved.","expenseDialog");
+    if(result&&account){try{localStorage.setItem(LAST_EXPENSE_ACCOUNT_KEY,account);}catch(_){/* the record is already saved */}}
+    if(result&&again&&!state.dataStale&&state.data&&hasModuleAccess("EXPENSES")){
+      prepareNewDialog("expenseDialog");
+      setExpenseFormMode("quick");
+      $("expenseDate").value=date;
+      $("expenseFromAccount").value=account;
+      syncQuickExpenseDate();
+      if(scope==="project"){
+        setQuickExpenseScope("project");
+        const retainedPlan=activeQuickExpenseProject(projectId)?projectId:"";
+        const retainedPhase=retainedPlan&&majorPlanPhases(retainedPlan,false).some(item=>item.id===phaseId)?phaseId:"";
+        fillMajorPlanLinkSelects($("expenseMajorPlan"),$("expenseMajorPlanPhase"),retainedPlan,retainedPhase,false);
+        if(!retainedPlan)toast("The previous project is no longer active. Choose an active project for the next expense.","error");
+        else if(phaseId&&!retainedPhase)toast("The previous phase is no longer active. Review the phase for the next expense.","error");
+      }
+      openDialog("expenseDialog");
+    }
+  }finally{
+    delete form.dataset.saving;
+    saveButtons.forEach(button=>button.disabled=false);
+  }
 }
 
 async function saveExpenseSettlement(event) {

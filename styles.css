@@ -2447,3 +2447,16 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
   #mobileBottomNav [data-view="expenses"] { grid-column:4;grid-row:1; }
   #mobileMoreButton { grid-column:5;grid-row:1; }
 }
+
+/* v1.0.90: distinct quick expense destinations, using the existing project linkage */
+.quick-expense-scope { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:4px;background:#f2f1f7;border:1px solid #e5e0ef;border-radius:13px; }
+.quick-expense-scope > button { min-height:38px;padding:7px 7px;border:1px solid transparent;border-radius:9px;background:transparent;color:#646078;font-size:.78rem;font-weight:850;line-height:1.2;cursor:pointer; }
+.quick-expense-scope > button[data-quick-expense-scope="regular"][aria-pressed="true"] { color:#fff;background:linear-gradient(135deg,#168b7f,#0a7169);border-color:#0c756b;box-shadow:0 3px 9px #0e77652a; }
+.quick-expense-scope > button[data-quick-expense-scope="project"][aria-pressed="true"] { color:#fff;background:linear-gradient(135deg,#5945b6,#795bd7);border-color:#634dbc;box-shadow:0 3px 9px #5443af2b; }
+.quick-expense-project-slot { min-width:0;border:1px solid #d9cff4;background:#f7f4ff;padding:9px 10px;border-radius:13px; }
+.quick-expense-project-slot label { color:#584699; }
+.quick-expense-project-slot select { background:#fff;border-color:#d7cdef;color:#392b70; }
+.quick-expense-project-slot select:disabled { opacity:.62; }
+#quickExpenseNoProjects { display:block;margin-top:6px;font-size:.68rem;color:#6d508d;line-height:1.4; }
+.quick-expense-mode .quick-expense-project-slot .two-fields { grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
+@media(max-width:350px) { .quick-expense-scope > button { font-size:.73rem; } }

@@ -2624,3 +2624,52 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 #targetDialog .target-plan-editor{grid-template-columns:minmax(0,1fr)}
 #targetDialog:not(:has(#targetPlanEditor:not(.hidden))){width:min(680px,calc(100% - 28px))}
 @media(max-width:720px){#targetDialog:not(:has(#targetPlanEditor:not(.hidden))){width:100%;max-width:100%}}
+
+/* Project overview within goals, with the register as the source of paid amounts. */
+.goal-project-card,.goal-project-setup{min-width:0;border:1px solid #cfe6e0;border-radius:14px;padding:11px;background:linear-gradient(145deg,#f0faf7,#fff);display:grid;gap:9px}
+.goal-project-setup{border-style:dashed;background:#fbfdfc}
+.goal-project-setup>div:first-child,.goal-project-heading>div{display:grid;gap:3px;min-width:0}
+.goal-project-setup strong,.goal-project-heading strong{font-size:.9rem;color:#20564e;overflow-wrap:anywhere}
+.goal-project-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.goal-project-heading>div>small{font-size:.61rem;font-weight:800;letter-spacing:.07em;color:#3d8176}
+.goal-project-setup small,.project-link-note{font-size:.7rem;line-height:1.4;color:#53716b}
+.project-balance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.project-balance-grid>div{display:grid;gap:4px;min-width:0;min-height:52px;align-content:center;padding:8px;border-radius:9px;background:#fff;border:1px solid #e2eeeb}
+.project-balance-grid>div:nth-child(1){background:#e5f5ef;color:#107366;border-color:#cae8df}
+.project-balance-grid>div:nth-child(2){background:#fff3d8;color:#895800;border-color:#f4deb0}
+.project-balance-grid>div:nth-child(3){background:#f0eefb;color:#6049a2;border-color:#e5dff7}
+.project-balance-grid>div:nth-child(4){background:#ecf6fc;color:#2f6489;border-color:#d9eaf5}
+.project-balance-grid>div.project-balance-alert{background:#fff0f0;color:#ac3149;border-color:#f0cbd0}
+.project-balance-grid small{font-size:.66rem;font-weight:650;line-height:1.15;color:inherit}
+.project-balance-grid strong{font-size:.92rem;font-weight:850;line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:inherit}
+.project-spend-track{display:flex;width:100%;height:9px;border-radius:99px;background:#dfe8e6;overflow:hidden}
+.project-spend-track i{background:linear-gradient(90deg,#078975,#26b6a6)}
+.project-spend-track b{background:#e9ab3b}
+.project-metric-legend{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;font-size:.64rem;color:#546760}
+.project-metric-legend span:first-child{color:#087d6d;font-weight:700}
+.project-metric-legend span:nth-child(2){color:#956200;font-weight:700}
+.project-metric-legend span:last-child{margin-left:auto}
+.goal-project-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:stretch}
+.goal-project-actions button{flex:1 1 auto;min-width:0;min-height:37px;padding:8px 6px!important;font-size:.74rem!important;white-space:nowrap;border-radius:9px!important}
+.goal-project-actions .primary-button{background:#087e73!important;color:#fff!important}
+.goal-project-actions .secondary-button,.goal-project-actions .tiny-button{background:#fff!important;color:#226e63!important;border:1px solid #d0e6e0!important}
+.phase-quick-paid{display:block;background:#e0f2ee;border:1px solid #c3e2da;color:#126b5d;font-size:.65rem;font-weight:750;border-radius:7px;padding:4px 6px;margin-top:5px;min-height:28px;white-space:normal}
+.phase-ledger-paid{display:block;color:#166b5f;font-size:.72rem;font-weight:750;line-height:1.3;white-space:normal}
+.goal-project-field{display:grid;gap:4px;padding:9px;background:#edf8f5;border:1px solid #cfe9e1;border-radius:10px}
+.goal-project-field small{font-size:.7rem;color:#42716a;line-height:1.3}
+#targetDialog .phase-edit-table:has(.target-project-phase){min-width:1185px}
+#targetDialog .phase-edit-table:has(.target-project-phase) th:nth-child(9){width:148px}
+#targetDialog .phase-edit-table:has(.target-project-phase) th:nth-child(10){width:105px}
+.expense-destination-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.expense-destination-summary>div{border-radius:11px;padding:9px 12px;background:#eaf6f0;border:1px solid #d2ebdf;color:#216a4c;display:flex;flex-direction:column;gap:4px;min-width:0}
+.expense-destination-summary>div:nth-child(2){background:#f1edfc;border-color:#dfd6f7;color:#57459b}
+.expense-destination-summary>div small{font-size:.72rem;font-weight:650;color:inherit}
+.expense-destination-summary strong{font-size:1rem;line-height:1.2;overflow-wrap:anywhere;font-weight:850}
+.expense-destination-summary>small{grid-column:1/-1;color:var(--muted);font-size:.66rem}
+@media(max-width:720px){
+ .goal-project-card,.goal-project-setup{padding:9px;gap:7px}
+ .project-balance-grid>div{padding:7px}
+ .project-balance-grid strong{font-size:.85rem}
+ .goal-project-actions button{flex:1 1 44%}
+ .expense-destination-summary>div{padding:8px 9px}
+}

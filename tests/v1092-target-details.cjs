@@ -21,3 +21,16 @@ assert.deepEqual(JSON.parse(row.planJson),JSON.parse(JSON.stringify(plan)));
 assert.throws(()=>be.mfUpdateTargetPlan_(user,{...payload,expectedUpdatedAt:row.updatedAt,plan:{status:'PLANNED',phases:[]}}),/Refresh MyFamily/);
 be.setupMyFamilyTargetPlanning();assert.equal(headerWrites,1);
 console.log('PASS detailed dates, budgets, progress, task notes, budget reconciliation, safe schema migration, untouched contributions, legacy overwrite guard');
+
+const linked=ctx.normalizeTargetPlan({version:3,projectId:'P1',status:'IN_PROGRESS',phases:[{title:'Painting',status:'IN_PROGRESS',progress:50,budget:5000,projectPhaseId:'PH1',details:'Spent from contributions: 100.00'}]});
+assert.equal(linked.version,3);
+assert.equal(linked.projectId,'P1');
+assert.equal(linked.phases[0].projectPhaseId,'PH1');
+assert.equal(ctx.allocatedSpend(linked.phases),100);
+const finance=vm.createContext({state:{data:{expenses:[{id:'E1',majorPlanId:'P1',majorPlanPhaseId:'PH1',status:'PAID',amount:200},{id:'E2',majorPlanId:'P1',majorPlanPhaseId:'PH1',status:'PLANNED',amount:400},{id:'E3',majorPlanId:'P2',status:'PAID',amount:999}],majorPlanFinancials:{P1:{paid:90000,planned:40000,count:3,phases:{PH1:{paid:90000,planned:40000,count:3}}}}}},normalizeExpense:e=>e});
+vm.runInContext(app.slice(app.indexOf('function projectRegisterTotals('),app.indexOf('function renderMajorPlans()')),finance);
+assert.equal(finance.projectRegisterTotals('P1').paid,900);assert.equal(finance.projectRegisterTotals('P1','PH1').planned,400);assert.equal(finance.projectRegisterTotals('P2').paid,0);
+assert.equal(finance.majorPlanTotals({id:'P1',proposedAmount:2000}).remaining,1100);
+delete finance.state.data.majorPlanFinancials;
+assert.equal(finance.projectRegisterTotals('P1','PH1').paid,200);assert.equal(finance.projectRegisterTotals('P1').planned,400);
+console.log('PASS stable project links, full-register cents, fallback rows, separated paid/planned totals and historical allocation');

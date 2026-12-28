@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.88";
+const FRONTEND_VERSION = "1.0.89";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 60;
@@ -810,26 +810,98 @@ function goTo(view) {
   window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
 }
 
+const QUICK_ADD_ACTIONS = [
+  {id:"expense",label:"Expense",module:"EXPENSES"},
+  {id:"reminder",label:"Reminder",module:"DATES"},
+  {id:"diary",label:"Diary",module:"DIARY"},
+  {id:"photo",label:"Photo",module:"PHOTOS"},
+  {id:"target",label:"Target",module:"TARGETS"},
+  {id:"notice",label:"Notification",module:"STICKY_WRITE"}
+];
+const QUICK_ADD_KEY = "myfamily.quickAddActions.v1";
+function normalizeQuickAddActions(value) {
+  if (!Array.isArray(value)) return ["expense"];
+  return QUICK_ADD_ACTIONS.filter(item=>value.includes(item.id)).map(item=>item.id);
+}
+function getQuickAddChoices() {
+  try { return normalizeQuickAddActions(JSON.parse(localStorage.getItem(QUICK_ADD_KEY))); }
+  catch (_) { return ["expense"]; }
+}
+function availableQuickAddActions() {
+  if (!state.data) return [];
+  const selected=getQuickAddChoices();
+  return QUICK_ADD_ACTIONS.filter(item=>selected.includes(item.id) &&
+    (item.id==="notice"?canManageNotifications():hasModuleAccess(item.module)));
+}
+function renderQuickAddControls() {
+  const actions=availableQuickAddActions(),allowed=actions.map(item=>item.id),button=$("mobileQuickAddButton");
+  if(!button)return;
+  button.classList.toggle("quick-add-unavailable",!actions.length);
+  button.disabled=!actions.length;
+  button.setAttribute("aria-label",actions.length===1?"Add "+actions[0].label.toLowerCase():"Open quick entry menu");
+  button.setAttribute("aria-hidden",String(!actions.length));
+  all("[data-quick-add]").forEach(el=>el.classList.toggle("hidden",!allowed.includes(el.dataset.quickAdd)));
+  if(!actions.length&&$("quickAddDialog").open)$("quickAddDialog").close();
+}
+function renderQuickAddSettings() {
+  if(!isAdmin())return;
+  const selected=getQuickAddChoices();
+  all("[data-quick-add-setting]").forEach(input=>{input.checked=selected.includes(input.value);});
+  renderQuickAddPreview();
+}
+function renderQuickAddPreview() {
+  if(!isAdmin())return;
+  const count=all("[data-quick-add-setting]:checked").length;
+  const label=all("[data-quick-add-setting]:checked").map(input=>QUICK_ADD_ACTIONS.find(item=>item.id===input.value).label);
+  $("quickAddSettingPreview").textContent=count===0?"The + button is hidden.":count===1?"One tap opens "+label[0].toLowerCase()+" directly.":"The + button shows "+count+" shortcuts: "+label.join(", ")+".";
+}
+function saveQuickAddSettings(event) {
+  event.preventDefault();
+  if(!isAdmin())return;
+  const selection=normalizeQuickAddActions(all("[data-quick-add-setting]:checked").map(el=>el.value));
+  try {
+    localStorage.setItem(QUICK_ADD_KEY,JSON.stringify(selection));
+    renderQuickAddControls();
+    renderQuickAddSettings();
+    toast("Quick entry shortcuts saved on this device.","success");
+  } catch (_) { toast("This browser could not save shortcut preferences.","error"); }
+}
+function openQuickAdd() {
+  const actions=availableQuickAddActions();
+  renderQuickAddControls();
+  if(actions.length===1)return activateQuickAdd(actions[0].id);
+  if(actions.length>1)openDialog("quickAddDialog");
+}
+function activateQuickAdd(action) {
+  if(!availableQuickAddActions().some(item=>item.id===action))return;
+  if ($("quickAddDialog").open) $("quickAddDialog").close();
+  if (action === "expense") { prepareNewDialog("expenseDialog"); setExpenseFormMode("quick"); openDialog("expenseDialog"); }
+  if (action === "reminder") { prepareNewDialog("dateDialog"); openDialog("dateDialog"); }
+  if (action === "diary") { prepareNewDialog("diaryDialog"); openDialog("diaryDialog"); }
+  if (action === "photo") { prepareNewDialog("photoDialog"); openDialog("photoDialog"); }
+  if (action === "target") { prepareNewDialog("targetDialog"); openDialog("targetDialog"); }
+  if (action === "notice") openNotificationDialog("");
+}
+function quickExpenseDate(offset) {
+  const date=new Date(); date.setDate(date.getDate()+offset);
+  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
+}
+function syncQuickExpenseDate() {
+  all("[data-expense-date-offset]").forEach(el=>el.setAttribute("aria-pressed",String($("expenseDate").value===quickExpenseDate(Number(el.dataset.expenseDateOffset)))));
+}
 function bindPremiumUpgrade() {
-  if ($("mobileQuickAddButton")) $("mobileQuickAddButton").addEventListener("click", function () {
-    if (!state.data) return;
-    openDialog("quickAddDialog");
+  $("mobileQuickAddButton").addEventListener("click",openQuickAdd);
+  all("[data-quick-add]").forEach(button=>button.addEventListener("click",()=>activateQuickAdd(button.dataset.quickAdd)));
+  $("quickAddSettingsForm").addEventListener("submit",saveQuickAddSettings);
+  $("quickAddSettingsForm").addEventListener("change",renderQuickAddPreview);
+  $("quickAddReset").addEventListener("click",()=>{
+    if(!isAdmin())return;
+    all("[data-quick-add-setting]").forEach(input=>{input.checked=input.value==="expense";});
+    renderQuickAddPreview();
   });
-  all("[data-quick-add]").forEach(function (button) {
-    button.addEventListener("click", function () {
-      const action = button.dataset.quickAdd;
-      const requirements = { expense:"EXPENSES", reminder:"DATES", diary:"DIARY", photo:"PHOTOS", target:"TARGETS" };
-      if (requirements[action] && !hasModuleAccess(requirements[action])) return toast("Your administrator has not enabled this section for your account.", "error");
-      if (action === "notice" && !canManageNotifications()) return toast("Your administrator has not enabled notification management for your account.", "error");
-      if ($("quickAddDialog").open) $("quickAddDialog").close();
-      if (action === "expense") { prepareNewDialog("expenseDialog"); setExpenseFormMode("quick"); openDialog("expenseDialog"); setTimeout(function(){ $("expenseAmount").focus(); },80); }
-      if (action === "reminder") { prepareNewDialog("dateDialog"); openDialog("dateDialog"); }
-      if (action === "diary") { prepareNewDialog("diaryDialog"); openDialog("diaryDialog"); }
-      if (action === "photo") { prepareNewDialog("photoDialog"); openDialog("photoDialog"); }
-      if (action === "target") { prepareNewDialog("targetDialog"); openDialog("targetDialog"); }
-      if (action === "notice") openNotificationDialog("");
-    });
-  });
+  window.addEventListener("storage",event=>{if(event.key===QUICK_ADD_KEY||event.key===null){renderQuickAddControls();renderQuickAddSettings();}});
+  $("expenseDate").addEventListener("change",syncQuickExpenseDate);
+  all("[data-expense-date-offset]").forEach(button=>button.addEventListener("click",()=>{$("expenseDate").value=quickExpenseDate(Number(button.dataset.expenseDateOffset));syncQuickExpenseDate();}));
   all("[data-admin-jump]").forEach(function (button) {
     button.addEventListener("click", function () {
       const target = $(button.dataset.adminJump);
@@ -842,7 +914,7 @@ function bindPremiumUpgrade() {
   window.addEventListener("keydown", function (event) {
     if (!state.data || document.querySelector("dialog[open]") || /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName || "")) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openDialog("searchDialog"); setTimeout(function(){ $("globalSearch").focus(); },50); }
-    if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === "+") { event.preventDefault(); openDialog("quickAddDialog"); }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === "+") { event.preventDefault(); openQuickAdd(); }
   });
 }
 
@@ -952,9 +1024,13 @@ function setExpenseFormMode(mode) {
   const quick=mode==="quick",form=$("expenseForm"),details=$("expenseMoreDetails");
   if(!form||!details)return;
   form.classList.toggle("quick-expense-mode",quick);
-  $("expenseQuickHint").classList.toggle("hidden",!quick);
+  $("expenseQuickDates").classList.toggle("hidden",!quick);
+  $("expenseSaveAnother").classList.toggle("hidden",!quick);
+  $("expenseForm").querySelector(".expense-save-primary").textContent=quick?"Save expense":"Save expenditure";
+  $("expenseQuickCurrency").textContent=currencySymbols[((state.data||{}).settings||{}).currency]||"₹";
+  syncQuickExpenseDate();
   details.open=!quick;
-  if(quick&&!$("expenseId").value&&!$("expenseRecurringId").value&&!$("expenseMarkPaidId").value)$("expenseDialogTitle").textContent="Quick expense";
+  if(quick&&!$("expenseId").value&&!$("expenseRecurringId").value&&!$("expenseMarkPaidId").value)$("expenseDialogTitle").textContent="Add expense";
 }
 
 function openSmartPaste(preferredType) {
@@ -1591,7 +1667,7 @@ function renderNotifications() {
   const panel=$("familyNoticeboard"),list=$("noticeList"),history=$("noticeHistory"),historyList=$("noticeHistoryList"),manage=canManageNotifications(),records=getNotificationRecords(),active=records.filter(x=>x.visible),hidden=manage?records.filter(x=>!x.visible):[];
   panel.classList.toggle("hidden",!active.length&&!manage);
   $("noticeAdd").classList.toggle("hidden",!manage);
-  all('[data-quick-add="notice"]').forEach(el=>el.classList.toggle("hidden",!manage));
+  renderQuickAddControls();
   list.innerHTML=active.length?active.map(note=>notificationMarkup(note,manage)).join(""):(manage?'<p class="notice-empty">No active notifications.</p>':"");
   history.classList.toggle("hidden",!hidden.length);
   if(!manage||!hidden.length)history.open=false;
@@ -1773,6 +1849,12 @@ async function saveMajorPlan(event) {
 
 async function saveExpense(event) {
   event.preventDefault();
+  if($("expenseForm").dataset.saving==="true")return;
+  $("expenseForm").dataset.saving="true";
+  const saveButtons=all('button[type="submit"]',$("expenseForm"));
+  saveButtons.forEach(button=>button.disabled=true);
+  try {
+  const again=event.submitter===$("expenseSaveAnother")&&$("expenseForm").classList.contains("quick-expense-mode");
   const recurringId = $("expenseRecurringId").value;
   const plannedId = $("expenseMarkPaidId").value;
   const action = recurringId ? "markRecurringExpensePaid" : plannedId ? "markPlannedExpensePaid" : $("expenseId").value ? "updateExpense" : "createExpense";
@@ -1786,6 +1868,10 @@ async function saveExpense(event) {
     majorPlanId: $("expenseMajorPlan").value, majorPlanPhaseId: $("expenseMajorPlanPhase").value
   },expenseSharingPayload()), recurringId ? "Payment recorded and the next due date was calculated." : plannedId ? "Preplanned expenditure marked as paid." : "Expenditure saved.", "expenseDialog");
   if(result&&account)localStorage.setItem(LAST_EXPENSE_ACCOUNT_KEY,account);
+  if(result&&again&&!state.dataStale&&state.data&&hasModuleAccess("EXPENSES")){
+    prepareNewDialog("expenseDialog");setExpenseFormMode("quick");openDialog("expenseDialog");
+  }
+  } finally { delete $("expenseForm").dataset.saving;saveButtons.forEach(button=>button.disabled=false); }
 }
 
 async function saveExpenseSettlement(event) {
@@ -4438,6 +4524,7 @@ function printFamilyTree(event) {
 
 function renderAdmin() {
   renderAdminHealth();
+  renderQuickAddSettings();
   $("settingFamilyName").value=state.data.settings.familyName||""; $("settingCurrency").value=state.data.settings.currency||"INR"; $("settingTimezone").value=state.data.settings.timezone||"Asia/Kolkata";
   $("settingCalendarDisplayMode").value=["ENGLISH","ODIA","ENGLISH_ODIA"].includes(String(state.data.settings.calendarDisplayMode||"ENGLISH_ODIA"))?String(state.data.settings.calendarDisplayMode||"ENGLISH_ODIA"):"ENGLISH_ODIA";
   $("settingOdiaFestivalAutoEnabled").checked=String(state.data.settings.odiaFestivalAutoEnabled===undefined?"true":state.data.settings.odiaFestivalAutoEnabled).toLowerCase()!=="false";

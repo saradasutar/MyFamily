@@ -2673,3 +2673,58 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
  .goal-project-actions button{flex:1 1 44%}
  .expense-destination-summary>div{padding:8px 9px}
 }
+
+/* v1.0.97 · direct amount correction & sub-project workspace */
+.target-amount-edit{display:inline-flex;align-items:center;gap:5px;border:1px solid #c6b9ed;background:#ebe5fc;color:#4b369a;border-radius:8px;font-weight:800;font-size:.8rem;min-height:34px;padding:5px 10px;margin-top:6px;white-space:nowrap}
+.target-funding-values{align-items:flex-start}
+.target-funding-values>div:first-child{min-width:0}
+.subproject-action-bar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.subproject-action-bar button{min-height:42px;font-size:.83rem!important;white-space:normal;padding:7px 8px;border-radius:10px}
+.subproject-action-bar .primary-button{background:#087b70!important;border-color:#087b70!important;color:#fff!important}
+.subproject-action-bar .secondary-button{color:#176b5f!important;background:#e3f3ef!important;border-color:#cee7df!important}
+.correction-current{background:#eee9fb;border:1px solid #dfd6f5;border-radius:14px;padding:12px 14px;display:grid;gap:4px;color:#554399}
+.correction-current strong{font-size:1.5rem;letter-spacing:-.02em}
+.correction-preview{background:#e7f5ef;color:#11644d;border-radius:10px;padding:10px;font-size:.86rem;font-weight:700}
+.correction-history{background:#f5f6f9;border:1px solid #e5e5ed;border-radius:12px;padding:12px}
+.correction-history summary{color:#514383;font-weight:750;cursor:pointer}
+#targetCorrectionHistory{max-height:230px;overflow:auto;margin-top:7px}
+.correction-history-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:9px 3px;border-bottom:1px solid #e2e2ea;font-size:.82rem}
+.correction-history-row span{min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
+.correction-history-row small{color:#676478}.correction-history-row strong{color:#176b52;white-space:nowrap}.correction-history-row .correction-negative{color:#ad394f}
+.subproject-auto-map{display:flex!important;align-items:flex-start!important;gap:10px;padding:10px;border:1px solid #c4e3d8;background:#e9f6f2;border-radius:10px;color:#205d4c}
+.subproject-auto-map.hidden{display:none!important}.subproject-auto-map input{width:18px!important;min-height:18px!important;margin:2px!important;flex:none}.subproject-auto-map small{display:block;font-size:.75rem;color:#49665d}
+.subproject-task-editor{margin-top:7px;border:1px solid #c8dcd7;border-radius:8px;background:#f4faf8;padding:7px}
+.subproject-task-editor summary{cursor:pointer;font-weight:760;color:#1b6759;font-size:.79rem}
+.subproject-task-editor summary b{display:inline-block;background:#dceee8;padding:1px 6px;border-radius:6px;font-size:.76rem}
+.subproject-task-list{display:grid;gap:6px;margin-top:7px}
+.subproject-task-row{display:grid;grid-template-columns:minmax(0,1fr) 27px;gap:5px;background:white;padding:7px;border:1px solid #dce5df;border-radius:7px}
+.subproject-task-row .subproject-task-title{grid-column:1/-1}
+.subproject-task-row .subproject-task-status,.subproject-task-row .subproject-task-date{grid-column:1}
+.subproject-task-row [data-task-remove]{grid-column:2;grid-row:2/4;align-self:center;background:#fff0f1;color:#ad394f;border:1px solid #edd2d6;border-radius:7px;font-weight:800;min-height:36px}
+.subproject-task-editor [data-task-add]{width:100%;margin-top:7px;min-height:34px;font-size:.78rem;padding:4px 6px}
+.subproject-task-read{font-size:.72rem;margin:6px 0;color:#32594d}
+.subproject-task-read summary{font-weight:720;cursor:pointer}
+.subproject-task-read ul{margin:5px 0 0;padding:0;list-style:none;display:grid;gap:4px;overflow-wrap:anywhere}
+.subproject-task-read li{line-height:1.3}
+.subtask-completed{color:#138149;font-weight:800}.subtask-in_progress{color:#a96b04;font-weight:800}.subtask-planned{color:#6550a0}
+.phase-ledger-paid{display:block;margin-bottom:5px}
+@media(max-width:760px){
+ #targetDialog .phase-table-scroll{overflow:visible!important;border:0!important;padding:0!important;min-width:0;max-width:100%}
+ #targetDialog .phase-edit-table,#targetDialog .phase-edit-table:has(.target-project-phase){display:block;width:100%!important;min-width:0!important;table-layout:auto;border:none}
+ #targetDialog .phase-edit-table thead{display:none}
+ #targetDialog .phase-edit-table tbody{display:grid;gap:10px;width:100%}
+ #targetDialog .phase-edit-table tr.target-phase-editor-row{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px!important;background:var(--phase-bg,#fff)!important;border:1px solid var(--phase-border,#ddd);border-radius:12px;padding:10px!important;min-width:0;overflow:hidden}
+ #targetDialog .phase-edit-table tr.target-phase-editor-row.hidden{display:none!important}
+ #targetDialog .phase-edit-table td{display:grid;gap:4px;padding:0!important;min-width:0;background:transparent;border:0;position:static!important;box-shadow:none!important;align-content:start}
+ #targetDialog .phase-edit-table td:before{content:attr(data-label);font-weight:750;font-size:.72rem;color:var(--phase-ink,#57468d);line-height:1.2}
+ #targetDialog .phase-edit-table td:nth-child(1),#targetDialog .phase-edit-table td:nth-child(8),#targetDialog .phase-edit-table td:last-child,#targetDialog .phase-edit-table td:has(.target-project-phase){grid-column:1/-1}
+ #targetDialog .phase-edit-table :is(input,select,textarea){font-size:16px!important;min-height:42px!important;padding:7px!important}
+ #targetDialog .phase-edit-table .target-phase-state{font-size:.86rem!important}
+ #targetDialog .phase-edit-table .phase-row-actions{display:flex;gap:8px;justify-content:flex-end}
+ #targetDialog .phase-edit-table .phase-row-actions button{flex:1;min-height:34px}
+ #targetDialog .subproject-task-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}
+ #targetDialog .subproject-task-row .subproject-task-status{grid-column:1;grid-row:2}
+ #targetDialog .subproject-task-row .subproject-task-date{grid-column:2;grid-row:2}
+ #targetDialog .subproject-task-row [data-task-remove]{grid-column:3;grid-row:2}
+ #targetDialog .subproject-task-editor{padding:9px}
+}

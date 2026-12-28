@@ -2840,3 +2840,56 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 @media(min-width:660px){.review-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.review-phase-money{grid-template-columns:repeat(4,minmax(0,1fr))}.project-review-body{padding:18px 24px}}
 @media(max-width:560px){.project-review-dialog.modal{width:100%;max-height:calc(100dvh - 8px);margin:auto 0 0;border-radius:21px 21px 0 0}.project-review-header{padding:13px 13px 9px}.project-review-body{padding:11px 12px 14px}.project-review-footer{padding:10px 12px;gap:7px}.project-review-footer button{min-height:42px;flex:1;font-size:.9rem}.project-review-tabs button{font-size:.8rem}.review-hero{padding:13px}.review-phase{padding:11px}}
 @media(max-width:340px){.review-metric{padding:8px}.review-counts{gap:4px}.review-counts small{font-size:.65rem}.project-review-tabs button{font-size:.74rem}}
+
+/* v1.1.01 — quick entry, with a compact full-width amount and dynamic visual choices. */
+#expenseForm:not(.quick-expense-mode) .quick-only{display:none!important}
+#expenseForm .quick-amount-field{min-width:0}
+#expenseForm .quick-amount-field>label{display:block}
+#expenseForm .quick-amount-input{min-width:0;display:flex;align-items:center}
+#expenseForm .quick-amount-input input{flex:1;min-width:0}
+#expenseForm .quick-expense-choice-row>div,#expenseForm .quick-reason-section{min-width:0}
+#expenseForm.quick-expense-mode{gap:8px;grid-template-columns:minmax(0,1fr);padding:14px}
+#expenseForm.quick-expense-mode .modal-head{position:sticky;top:0;background:#fff;z-index:6;margin:-14px -14px 0;padding:12px 14px 8px;border-bottom:1px solid #f0eee9}
+#expenseForm.quick-expense-mode .modal-head h3{font-size:1.36rem;font-weight:850;color:#153b3d;letter-spacing:-.025em}
+#expenseForm.quick-expense-mode .quick-amount-field{padding:9px 12px;gap:1px;background:#eaf9f5;border:2px solid #bddfd6;border-radius:17px}
+#expenseForm.quick-expense-mode .quick-amount-field>label{font-size:.71rem;color:#246b63}
+#expenseForm.quick-expense-mode .quick-amount-input{font-size:1.85rem;gap:5px}
+#expenseForm.quick-expense-mode #expenseAmount{font-size:clamp(1.6rem,6vw,2.25rem);line-height:1.15;color:#0b655b;min-height:44px;appearance:textfield}
+#expenseForm.quick-expense-mode #expenseAmount::-webkit-inner-spin-button{appearance:none}
+.expense-calculator-toggle{flex-shrink:0;min-height:42px;border-radius:11px;border:1px solid #b8d6ce;background:white;color:#14695f;font-size:.79rem;font-weight:800;padding:8px 10px}
+.expense-calculator{border:1px solid #c9dfda;background:#f4faf8;border-radius:13px;padding:11px;display:grid;gap:8px;min-width:0}
+.expense-calculator input{width:100%;min-width:0}
+.expense-calculator-keys{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.expense-calculator-keys button{border:1px solid #d5e5e1;background:white;color:#174a43;border-radius:8px;font-weight:750;font-size:1rem;min-height:37px}
+.expense-calculator-keys button:nth-child(4n){background:#e0f2ed;color:#0c6d60}
+.expense-calculator-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#expenseCalculationResult{min-height:1.2em;margin:0;font-size:.8rem;color:#246b63;font-weight:750}
+#expenseForm.quick-expense-mode .quick-expense-choice-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#expenseForm.quick-expense-mode .quick-choice-label{display:flex;flex-direction:row;align-items:center;justify-content:space-between;font-size:.86rem;color:#204b48;margin:0 0 3px;gap:8px}
+#expenseForm.quick-expense-mode .quick-choice-label select{flex:0 1 47%;width:47%;min-height:29px;font-size:.72rem;padding:4px 7px;background:#f7f9f8;color:#36635c;border:1px solid #d9e7e3}
+.quick-choice-strip{display:flex;align-items:stretch;gap:5px;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;padding:2px 1px 5px;scrollbar-width:thin;scrollbar-color:#a7c4bb transparent}
+.quick-choice-strip button{flex:0 0 auto;max-width:150px;min-height:39px;display:flex;align-items:center;justify-content:center;gap:5px;padding:7px 9px;border-radius:10px;border:1px solid transparent;background:var(--choice-bg,#f0f3f6);color:var(--choice-ink,#42505e);font-size:.76rem;line-height:1.2;font-weight:800;text-align:center;overflow-wrap:anywhere}
+.quick-choice-strip [data-tone=teal]{--choice-bg:#e2f5ef;--choice-ink:#12695e}
+.quick-choice-strip [data-tone=purple]{--choice-bg:#f0eafa;--choice-ink:#6445a5}
+.quick-choice-strip [data-tone=blue]{--choice-bg:#e5effc;--choice-ink:#235e94}
+.quick-choice-strip [data-tone=amber]{--choice-bg:#fff0dd;--choice-ink:#99501b}
+.quick-choice-strip [data-tone=rose]{--choice-bg:#fbe9ef;--choice-ink:#9c4362}
+.quick-choice-strip button[aria-pressed=true]{background:#08766b;color:white;border-color:#06675e;box-shadow:0 2px 6px #075b5522}
+.quick-choice-strip button:focus-visible{outline:2px solid #1e7e72;outline-offset:1px}
+.category-choices button{flex-direction:column;gap:2px;min-width:76px;min-height:54px;max-width:112px;padding:6px 7px}
+.quick-choice-icon{font-size:1.19rem;line-height:1.05}
+.quick-member-initial{width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.65);color:inherit;display:grid;place-items:center;font-size:.69rem;flex-shrink:0}
+.quick-choice-strip button[aria-pressed=true] .quick-member-initial{background:white;color:#08766b}
+.quick-choice-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.86rem;color:#204b48;margin-bottom:3px}
+.quick-choice-heading button{background:transparent;color:#39756d;font-size:.74rem;font-weight:750;min-height:28px}
+.reason-choices button{background:#f5faf8;border-color:#c8ded8;color:#306057;min-height:34px;font-size:.75rem}
+#expenseForm.quick-expense-mode .quick-expense-reason textarea{height:40px;min-height:40px;padding:8px 10px;border-color:#c6ddd8}
+#expenseForm.quick-expense-mode .quick-expense-date-field{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:end;gap:7px}
+#expenseForm.quick-expense-mode .quick-expense-dates button{min-height:42px;padding:7px 5px;font-size:.72rem;background:#f6faf8;color:#296d63;border-color:#c9ded8}
+#expenseForm.quick-expense-mode .quick-expense-dates button[aria-pressed=true]{background:#e0f4ed;color:#07675b;border-color:#0d8878}
+#expenseForm.quick-expense-mode .modal-actions{position:sticky;bottom:0;margin:2px -14px -14px;padding:10px 14px max(12px,env(safe-area-inset-bottom));z-index:7;grid-template-columns:1fr 1.18fr;background:#fff;border-top:1px solid #d6e5e0;box-shadow:0 -3px 10px #224b430a}
+#expenseForm.quick-expense-mode .modal-actions>button{min-height:52px;font-size:.86rem;border-radius:12px}
+#expenseForm.quick-expense-mode #expenseSaveAnother{background:#e2f4ee;border-color:#d1e9e1;color:#145d50}
+#expenseForm.quick-expense-mode .expense-save-primary{background:#08766b;color:white;border-color:#06675e}
+@media(max-width:720px){#expenseDialog:has(.quick-expense-mode){max-height:calc(100dvh - 14px);width:100%;overflow:auto}}
+@media(max-width:350px){.expense-calculator-toggle{font-size:.69rem;padding:7px}.category-choices button{min-width:68px}.quick-choice-strip button{font-size:.71rem}}

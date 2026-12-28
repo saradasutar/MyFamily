@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const ctx=vm.createContext({});
+vm.runInContext(source.slice(source.indexOf('function quickCalculateAmount('),source.indexOf('function updateQuickCalculation(')),ctx);
+for(const [expr,result] of [['250+125.5',375.5],['2+3×4',14],['(2+3)×4',20],['120÷3',40],['0.1+0.2',0.3],['1.005',1.01],['-3+5',2],['3−1',2]])assert.equal(ctx.quickCalculateAmount(expr),result,expr);
+for(const expr of ['','0','-5','2/0','0/0','(2+3','1+','abc','1;alert(1)','2**3','5e3','99999999999999999999999999999','1'.repeat(81)])assert.equal(ctx.quickCalculateAmount(expr),null,expr);
+for(const id of ['expenseCategoryChips','expenseMemberChips','expensePayerChips','expenseReasonChips','expenseCalculator','expenseAmount','expenseCategory','expensePaidByMember','expenseMember','expenseReason','expenseSubcategory'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+assert(source.includes('if(selectId==="expensePaidByMember"&&!expenseSharingEnabled())return;'));
+assert(source.includes('if(!reason.value.trim()||reason.value===reason.dataset.suggestion)'));
+assert(source.includes('select.dispatchEvent(new Event("change",{bubbles:true}))'));
+assert(source.includes('amount.dispatchEvent(new Event("input",{bubbles:true}))'));
+console.log('PASS visual quick entry: safe calculator arithmetic and rejection, unique controls, authoritative selects, guarded payer, manual reason preserved');

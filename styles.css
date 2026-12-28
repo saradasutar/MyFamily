@@ -2782,3 +2782,12 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .phase-quick-task select{width:100%;min-width:0;font-size:.78rem;padding:8px 5px;min-height:40px}
 .work-quick-hint{font-size:.78rem;color:#17675c;line-height:1.35;padding:7px 0}
 .work-quick-hint.work-hint-error{color:#ad2538;font-weight:750}
+.phase-completed-date{color:#18714b!important;font-weight:700}
+.work-history{border:1px solid #dce6e3;border-radius:9px;background:#fff;padding:8px 10px;margin-top:9px}
+.work-history summary{font-size:.78rem;font-weight:750;color:#315953;cursor:pointer}
+.work-history summary span{float:right;color:#637871;font-size:.7rem}
+.work-history ul{list-style:none;padding:0;margin:6px 0 0}
+.work-history li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #e8efec;font-size:.74rem;color:#28665c}
+.work-history li strong,.work-history li small{display:block;overflow-wrap:anywhere}
+.work-history li small{font-size:.64rem;font-weight:400;color:#687872}
+.work-history li>span{text-align:right;white-space:nowrap;font-weight:700;font-size:.68rem}

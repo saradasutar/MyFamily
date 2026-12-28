@@ -39,8 +39,9 @@ async function main(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
- async function setup(viewport,perms,filename){
+ async function setup(viewport,perms,filename,role="MEMBER"){
    const data=fixture(perms),requests=[],errors=[];
+   data.user.role=role;
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
@@ -174,7 +175,7 @@ async function main(){
   await page.locator('#expenseSendTo').fill('Demo shop');
   await page.locator('#expenseFromAccount').fill('Demo cash');
   await page.locator('#expenseReason').fill('Browser smoke save');
-  await page.locator('#expenseForm button[type=submit]').click();
+  await page.locator('#expenseForm .expense-save-primary').click();
   await page.locator('#expenseDialog[open]').waitFor({state:'hidden',timeout:15000});
   await page.locator('#expenseRows tr').filter({hasText:'Browser smoke save'}).waitFor({timeout:15000});
   assert.equal(requests.filter(x=>x==='createExpense').length,1);
@@ -183,6 +184,33 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},permissions,'mobile');({page,context,errors}=run);
   await checkWidth(page,'Mobile home');
+  // Default + bypasses the menu and opens a compact paid expense form.
+  assert.equal(await page.locator('#mobileQuickAddButton').getAttribute('aria-label'),'Add expense');
+  await page.locator('#mobileQuickAddButton').click();
+  await page.locator('#expenseDialog[open] .quick-expense-mode').waitFor();
+  assert(!await page.locator('#quickAddDialog').isVisible());
+  assert(!await page.locator('#expenseMoreDetails').evaluate(el=>el.open));
+  assert.equal(await page.locator('#expenseDate').inputValue(),today);
+  await page.locator('[data-expense-date-offset="-1"]').click();
+  assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
+  await page.locator('[data-expense-date-offset="0"]').click();
+  assert.equal(await page.locator('#expenseDate').inputValue(),today);
+  await page.locator('#expenseAmount').fill('75.50');
+  await page.locator('#expenseSendTo').fill('Demo shop');
+  await page.locator('#expenseFromAccount').fill('Cash');
+  await page.locator('#expenseReason').fill('Quick expense fixture');
+  await page.screenshot({path:path.join(out,'mobile-quick-expense.png')});
+  const quickDialog=await page.locator('#expenseDialog').boundingBox();
+  assert(quickDialog.width<=390&&quickDialog.height<840,'Quick expense must fit mobile viewport');
+  assert(await page.locator('#expenseSaveAnother').isVisible());
+  await page.locator('#expenseSaveAnother').click();
+  await page.waitForFunction(()=>document.getElementById('expenseDialog').open&&!document.getElementById('expenseAmount').value&&!document.getElementById('expenseForm').dataset.saving);
+  assert.equal(run.requests.filter(action=>action==='createExpense').length,1);
+  assert.equal(await page.locator('#expenseFromAccount').inputValue(),'Cash');
+  await page.locator('#expenseDialog .modal-close').click();
+  // Remove the synthetic extra record so previous report fixture assertions remain exact.
+  run.data.expenses=run.data.expenses.filter(item=>item.id!=='SAVED');
+  await page.evaluate(()=>refreshData());
   await checkWidth(page,'Mobile notification board');
   await page.locator('#familyNoticeboard').screenshot({path:path.join(out,'mobile-notifications.png')});
   await page.locator('#menuButton').click();
@@ -243,6 +271,43 @@ async function main(){
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('PASS notification publish, edit, hide, restore, colour, multiline, legacy-data isolation and user permissions');
+  run=await setup({width:390,height:844},permissions,'quick-add-admin','ADMIN');({page,context,errors}=run);
+  await page.locator('#menuButton').click();
+  await page.locator('#sidebar [data-view="admin"]').click();
+  await page.locator('#quickAddAdminPanel').scrollIntoViewIfNeeded();
+  assert.equal(await page.locator('[data-quick-add-setting]:checked').count(),1);
+  assert.equal(await page.locator('[data-quick-add-setting]:checked').inputValue(),'expense');
+  await page.locator('[data-quick-add-setting][value="reminder"]').check();
+  await page.locator('[data-quick-add-setting][value="notice"]').check();
+  await page.locator('#quickAddSettingsForm button[type="submit"]').click();
+  await page.locator('#quickAddAdminPanel').screenshot({path:path.join(out,'admin-quick-add-settings.png')});
+  assert.deepEqual(await page.evaluate(()=>getQuickAddChoices()),['expense','reminder','notice']);
+  await page.locator('#mobileQuickAddButton').click();
+  await page.locator('#quickAddDialog[open]').waitFor();
+  assert.deepEqual(await page.locator('[data-quick-add]:visible').evaluateAll(els=>els.map(el=>el.dataset.quickAdd)),['expense','reminder','notice']);
+  await page.screenshot({path:path.join(out,'mobile-quick-add-menu.png')});
+  await page.locator('[data-quick-add="reminder"]').click();
+  await page.locator('#dateDialog[open]').waitFor();
+  await page.locator('#dateDialog .modal-close').click();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('#appShell:not(.hidden)').waitFor();
+  assert.deepEqual(await page.evaluate(()=>getQuickAddChoices()),['expense','reminder','notice']);
+  // The saved device choices never grant access to a restricted member.
+  await page.evaluate(()=>{state.data.user.role='MEMBER';state.data.user.permissions=['EXPENSES'];renderAll();});
+  await page.locator('#mobileQuickAddButton').click();
+  await page.locator('#expenseDialog[open]').waitFor();
+  assert(!await page.locator('#quickAddDialog').isVisible());
+  await page.locator('#expenseDialog .modal-close').click();
+  await page.evaluate(()=>{state.data.user.permissions=['INCOME'];renderAll();});
+  assert(!await page.locator('#mobileQuickAddButton').isVisible());
+  // Re-enter authorized admin settings, restore default.
+  await page.evaluate(()=>{state.data.user.role='ADMIN';renderAll();goTo('admin');});
+  await page.locator('#quickAddReset').click();
+  await page.locator('#quickAddSettingsForm button[type="submit"]').click();
+  assert.deepEqual(await page.evaluate(()=>getQuickAddChoices()),['expense']);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS quick add default, administrator selections, persistence, permission gating, one-tap date and repeat-save flow');
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

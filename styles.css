@@ -2373,3 +2373,70 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .notice-colour-options input{width:auto;min-width:0;accent-color:var(--notice-accent)}
 .notice-dialog #noticePreview{margin:7px 0}
 @media(max-width:760px){#view-home .family-noticeboard{order:1;margin:0}.family-noticeboard-head{padding:7px 9px}.notice-list{padding:5px 7px}.notice-line{padding:6px 7px;gap:5px}.notice-copy strong{font-size:.77rem}.notice-copy p{font-size:.72rem}.notice-actions button{padding:4px 6px;min-height:30px}}
+
+/* v1.0.89: compact, configurable one-tap quick entry */
+#mobileQuickAddButton.quick-add-unavailable { visibility:hidden; pointer-events:none; }
+.quick-add-dialog { width:min(480px,calc(100vw - 24px)); }
+.quick-add-dialog .modal-head { align-items:center; }
+.quick-add-dialog .modal-head h3 { font-size:1.05rem; }
+.quick-add-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
+.quick-add-grid > button { min-height:65px; padding:9px; gap:2px 8px; border-radius:14px; }
+.quick-add-grid .quick-add-icon { width:34px;height:34px;border-radius:11px; }
+.quick-add-grid strong { font-size:.76rem; overflow-wrap:anywhere; }
+.quick-add-grid small { font-size:.62rem; white-space:normal; line-height:1.2; }
+.quick-add-settings-form { display:grid;gap:10px; }
+.quick-add-admin-panel { scroll-margin-top:100px; }
+.quick-admin-plus { display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:#e5f6f3;color:#0c7771;font-size:1.55rem;font-weight:800; }
+.quick-add-settings-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+.quick-add-settings-grid label { display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:49px;padding:8px;border:1px solid #dfdbea;background:#faf9fd;border-radius:12px;cursor:pointer; }
+.quick-add-settings-grid label:has(input:checked) { background:#f0fcf8;border-color:#83c7b7; }
+.quick-add-settings-grid .quick-add-icon { width:29px;height:29px;border-radius:9px;font-size:.84rem; }
+.quick-add-settings-grid strong { color:#333044;font-size:.76rem;line-height:1.2;overflow-wrap:anywhere; }
+.quick-add-settings-grid input { width:18px;height:18px;margin:0;accent-color:#137b72; }
+.quick-add-preview { margin:0;padding:10px 12px;border-radius:10px;background:#eff8f7;color:#176a62;font-size:.76rem;font-weight:750;line-height:1.4; }
+.quick-add-settings-actions { display:flex;gap:8px;flex-wrap:wrap; }
+.quick-add-settings-actions button { flex:1 1 auto; }
+.quick-add-scope { color:#6d6a7f;font-size:.68rem;line-height:1.4; }
+#expenseForm .quick-amount-input { display:flex;align-items:center;gap:8px;min-width:0; }
+#expenseForm:not(.quick-expense-mode) .quick-amount-input > span { font-weight:850;color:#51488e; }
+#expenseForm .quick-amount-input input { min-width:0;width:100%; }
+#expenseForm.quick-expense-mode { gap:10px;padding:16px; }
+.quick-expense-mode .modal-head { align-items:center; }
+.quick-expense-mode .modal-head .eyebrow { display:none; }
+.quick-expense-mode .modal-head h3 { font-size:1.1rem;color:#28243e; }
+.quick-expense-mode .two-fields { grid-template-columns:repeat(2,minmax(0,1fr));gap:9px; }
+.quick-expense-mode label { min-width:0;gap:5px;font-weight:750;color:#3d3956; }
+.quick-expense-mode label input,.quick-expense-mode label select,.quick-expense-mode label textarea { min-width:0;width:100%;min-height:42px;padding:9px 10px;font-size:.84rem;border-radius:11px; }
+.quick-expense-mode .quick-expense-first-row { align-items:stretch; }
+.quick-expense-mode .quick-amount-field { display:flex;flex-direction:column;justify-content:center;padding:10px 11px;background:linear-gradient(145deg,#ecf9f6,#e7f3f2);border:1px solid #b8e0d8;border-radius:15px;color:#0e6f65; }
+.quick-expense-mode .quick-amount-input { color:#0a766d;font-size:1.45rem;font-weight:850; }
+.quick-expense-mode .quick-amount-input input { padding:0!important;border:0!important;border-radius:0;background:transparent;color:#075f58;font-size:clamp(1.2rem,5vw,1.65rem);font-weight:850;box-shadow:none;line-height:1.15;min-height:36px; }
+.quick-expense-mode .quick-amount-input input:focus-visible { outline:2px solid #15877c;outline-offset:2px; }
+.quick-expense-mode .quick-amount-input input::placeholder { color:#66a49a; }
+.quick-expense-mode .quick-expense-date-field { display:flex;flex-direction:column;min-width:0;gap:5px; }
+.quick-expense-dates { display:flex;gap:4px; }
+.quick-expense-dates button { flex:1 1 0;min-height:30px;padding:4px 5px;border-radius:8px;border:1px solid #d9d2ed;background:#f7f4fd;color:#5946a5;font-weight:800;font-size:.66rem;white-space:nowrap; }
+.quick-expense-dates button[aria-pressed="true"] { border-color:#6651bd;background:#6651bd;color:#fff; }
+.quick-expense-mode .quick-expense-choice-row label:first-child select { background:#f0f8ff;border-color:#c3def2;color:#285a8c;font-weight:750; }
+.quick-expense-mode .quick-expense-choice-row label:nth-child(2) select { background:#f3efff;border-color:#d8cdef;color:#6046a8;font-weight:750; }
+.quick-expense-mode .expense-member-help { display:none; }
+.quick-expense-mode .quick-expense-reason textarea { min-height:46px;height:46px;resize:vertical; }
+.quick-expense-mode .expense-more-details > summary { padding:9px 11px; }
+.quick-expense-mode .expense-more-details:not([open]) > summary small { display:none; }
+.quick-expense-mode .expense-form-cancel { display:none; }
+.quick-expense-mode .modal-actions { display:grid;grid-template-columns:1.25fr 1fr;gap:8px;padding-top:3px; }
+.quick-expense-mode .modal-actions > button { min-height:43px;font-size:.78rem;white-space:normal;line-height:1.2; }
+.quick-expense-mode .expense-save-primary { background:linear-gradient(135deg,#168b7e,#0a6c66);border-color:#16786e;box-shadow:0 5px 14px #137c6930; }
+.quick-expense-mode #expenseSaveAnother { color:#5d47a5;background:#f2effb;border-color:#dcd3f5; }
+@media(max-width:720px) {
+  #expenseDialog:has(.quick-expense-mode) { width:calc(100% - 12px);max-height:calc(100dvh - 12px); }
+  .quick-add-dialog { max-height:calc(100dvh - 12px); }
+  .quick-add-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .quick-add-grid > button { min-height:62px; }
+  #expenseForm.quick-expense-mode { padding:14px;gap:9px; }
+}
+@media(max-width:350px) {
+  .quick-add-settings-grid,.quick-add-grid { grid-template-columns:1fr; }
+}
+.quick-expense-mode #expenseSaveAnother { grid-column:1;grid-row:1; }
+.quick-expense-mode .expense-save-primary { grid-column:2;grid-row:1; }

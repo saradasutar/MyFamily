@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.0.99";
+const FRONTEND_VERSION = "1.1.00";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -647,6 +647,7 @@ function stopIdleTimer() { if (state.idleTimer) clearTimeout(state.idleTimer); s
 function clearLocalSession() {
   all("dialog[open]").forEach(dialog=>dialog.close());
   state.earlierSpending=null;
+  if($("projectReviewBody")){$("projectReviewBody").replaceChildren();$("projectReviewTitle").textContent="Project details";$("projectReviewMeta").textContent="";$("projectReviewDialog").dataset.targetId="";}
   state.quickTargetPhase=null;
   state.mobileDeadline = 0;
   stopIdleTimer();
@@ -1474,6 +1475,8 @@ function bindForms() {
   ["targetStatusFilter","targetSort","targetWorkFilter"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
   $("targetSearch").addEventListener("input",renderTargets);
   $("phaseQuickForm").addEventListener("submit",saveQuickPhase);
+  $("projectReviewDialog").addEventListener("click",handleProjectReviewAction);
+  $("projectReviewTabs").addEventListener("click",event=>{const b=event.target.closest("[data-review-tab]");if(b)showProjectReviewTab(b.dataset.reviewTab);});
   $("earlierSpendForm").addEventListener("submit",saveEarlierSpending);
   $("earlierSpendForm").addEventListener("input",renderEarlierSpendSummary);
   $("earlierSpendForm").addEventListener("change",renderEarlierSpendSummary);
@@ -1687,6 +1690,7 @@ function bindActions() {
     if (action === "edit-target") editTarget(id);
     if (action === "link-target-project") {editTarget(id);$("targetProjectSelect").focus();}
     if (action === "allocate-earlier") openEarlierSpending(id);
+    if (action === "project-review") openProjectReview(id);
     if (action === "record-work"){
       if(targetAllocationSupported()){openEarlierSpending(id);return;}
       editTarget(id,true);
@@ -3097,7 +3101,7 @@ function renderMajorPlans() {
     if(status==="ACTIVE")actions='<button class="primary-button" data-action="add-major-plan-expense" data-id="'+h(plan.id)+'">＋ Paid expense</button><button class="tiny-button" data-action="add-major-plan-preplanned" data-id="'+h(plan.id)+'">◷ Preplanned</button>'+actions+(isAdmin()?'<button class="tiny-button" data-action="edit-major-plan" data-id="'+h(plan.id)+'">Edit plan</button><button class="tiny-button complete-plan" data-action="complete-major-plan" data-id="'+h(plan.id)+'">✓ Complete</button>':'');
     else if(status==="COMPLETED"&&isAdmin())actions+='<button class="tiny-button" data-action="reopen-major-plan" data-id="'+h(plan.id)+'">Reopen</button><button class="danger-button" data-action="archive-major-plan" data-id="'+h(plan.id)+'">Archive</button>';
     else if(status==="ARCHIVED"&&isAdmin())actions+='<button class="tiny-button" data-action="restore-major-plan" data-id="'+h(plan.id)+'">Restore</button>';
-    if(goal)actions+='<button class="tiny-button linked-goal-button" data-action="open-project-goal" data-id="'+h(goal.id)+'">▤ Work plan</button>';
+    if(goal)actions+='<button class="tiny-button linked-goal-button" data-action="project-review" data-id="'+h(goal.id)+'">▤ Project details</button><button class="tiny-button linked-goal-button" data-action="open-project-goal" data-id="'+h(goal.id)+'">▤ Work plan</button>';
     return '<article class="major-plan-card status-'+h(status.toLowerCase())+'"><header><div><span class="major-plan-status">'+h(status)+'</span><h4>'+h(plan.name)+'</h4><p>'+h(formatDate(plan.startDate))+' → '+h(formatDate(plan.targetDate))+' · '+h(plan.ownerId==="ALL"?"Whole family":memberName(plan.ownerId))+'</p></div><strong>'+h(money(calc.budget))+'</strong></header><div class="major-plan-progress-track"><i style="width:'+bar+'%"></i></div><div class="major-plan-metrics"><span><small>Paid actual</small><strong>'+h(money(calc.paid))+'</strong></span><span><small>Preplanned</small><strong>'+h(money(calc.planned))+'</strong></span><span><small>Remaining</small><strong>'+h(money(calc.remaining))+'</strong></span><span class="'+(calc.committedRemaining<0?'over-budget':'')+'"><small>After commitments</small><strong>'+h(money(calc.committedRemaining))+'</strong></span><span><small>Used</small><strong>'+h(calc.pct)+'%</strong></span></div>'+(plan.notes?'<p class="major-plan-notes">'+h(plan.notes)+'</p>':'')+'<details class="major-plan-phase-details" open><summary>Phase progress · '+h(plural(phases.length,"phase"))+'</summary><div>'+phaseRows+'</div></details><div class="major-plan-actions">'+actions+'</div><footer>'+h(plural(calc.count,"linked expense","linked expenses"))+' · These records are included once in Family Expenditure.</footer></article>';
   }).join("");
   $("majorPlanEmpty").classList.toggle("hidden",plans.length>0);
@@ -3767,6 +3771,140 @@ async function saveEarlierSpending(event){
   finally{if($("earlierSpendDialog").open)renderEarlierSpendSummary();}
 }
 
+// Project details: read-only snapshot drawn only from the modules the signed-in member can access.
+function projectReviewModel(item,plan,ledger,today,phaseTotals){
+  const funding=targetFunding(item),earlier=earlierSpendingMetrics(item,plan),work=targetPhaseMetrics(plan,item.targetAmount);
+  const round=v=>Math.round(v*100)/100;
+  const phases=plan.phases.map((p,index)=>{
+    const prior=phaseSpend(p.details),linked=p.projectPhaseId&&phaseTotals&&Object.prototype.hasOwnProperty.call(phaseTotals,p.projectPhaseId)?phaseTotals[p.projectPhaseId]:null;
+    return {index,title:p.title,status:p.status,progress:p.progress,budget:p.budget,earlier:prior.amount,notes:prior.notes,started:p.startDate,due:p.dueDate,completed:p.completedAt||"",overdue:phaseIsOverdue(p,today),tasks:p.tasks||[],linked};
+  });
+  const counts={planned:phases.filter(p=>p.status==="PLANNED").length,progress:phases.filter(p=>p.status==="IN_PROGRESS").length,completed:phases.filter(p=>p.status==="COMPLETED").length,overdue:phases.filter(p=>p.overdue).length};
+  const entries=ledger?(ledger.entries||[]).filter(e=>["PAID","PLANNED"].includes(e.status)&&Number.isFinite(Number(e.amount))):[];
+  // The server's complete register totals take precedence over the loaded transaction window.
+  const planned=entries.filter(e=>e.status==="PLANNED").sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999"));
+  const paid=entries.filter(e=>e.status==="PAID").sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  const validDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"");
+  const due=[];let overdueTotal=0,dueThirty=0;
+  planned.forEach(e=>{
+    const days=validDay(e.date)?Math.round((Date.parse(e.date+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null;
+    if(days!==null&&days<0)overdueTotal+=Math.round(Number(e.amount)*100);
+    if(days!==null&&days>=0&&days<=30)dueThirty+=Math.round(Number(e.amount)*100);
+    due.push({...e,days});
+  });
+  const ledgerVisible=!!ledger,linkedUnavailable=!!plan.projectId&&!ledgerVisible;
+  const mappedKeys=new Set(phases.filter(p=>p.linked).map(p=>plan.phases[p.index].projectPhaseId));
+  let mappedPaid=0,mappedPlanned=0;
+  if(ledgerVisible)mappedKeys.forEach(key=>{mappedPaid+=Number(phaseTotals[key].paid||0);mappedPlanned+=Number(phaseTotals[key].planned||0);});
+  const detailPartial=ledgerVisible&&(Number(ledger.count)>entries.length||Math.abs(round(paid.reduce((s,e)=>s+Number(e.amount),0))-Number(ledger.paid))>0.004||Math.abs(round(planned.reduce((s,e)=>s+Number(e.amount),0))-Number(ledger.planned))>0.004);
+  return {item,plan,today,funding,earlier,work,phases,counts,next:phasePendingTimeline(plan.phases),ledger:ledgerVisible?{paid:ledger.paid,planned:ledger.planned,count:ledger.count,budget:ledger.budget,remaining:round(funding.target-ledger.paid-ledger.planned),unmappedPaid:round(ledger.paid-mappedPaid),unmappedPlanned:round(ledger.planned-mappedPlanned)}:null,linkedUnavailable,detailPartial,paid,due,overdueTotal:overdueTotal/100,dueThirty:dueThirty/100};
+}
+function currentProjectReview(id){
+  if(!state.data||!hasModuleAccess("TARGETS"))return null;
+  const item=(state.data.targets||[]).find(t=>t.id===id);if(!item)return null;
+  const plan=targetPlanFor(item),project=linkedProjectFor(plan),ledger=project?majorPlanTotals(project):null,phaseTotals=Object.create(null);
+  if(project)plan.phases.forEach(p=>{const q=p.projectPhaseId&&majorPlanPhaseById(p.projectPhaseId);if(q&&q.majorPlanId===project.id)phaseTotals[p.projectPhaseId]=projectRegisterTotals(project.id,p.projectPhaseId);});
+  const result=projectReviewModel(item,plan,ledger,todayIso(),phaseTotals);
+  result.edit=mayDelete(item);result.project=project;result.stale=!!state.dataStale;result.localPlan=!targetPlansSynced()||(!item.planJson&&!!localTargetPlan(item));
+  return result;
+}
+function reviewMoney(label,value,tone){
+  return '<div class="review-metric review-'+tone+'"><small>'+h(label)+'</small><strong>'+h(value===null?"—":money(value))+'</strong></div>';
+}
+function reviewDate(value){return value?formatEnglishDate(value):"No date";}
+function reviewAction(action,label,extra){
+  return '<button type="button" class="review-action" data-review-action="'+action+'" '+(extra||"")+'>'+h(label)+'</button>';
+}
+function projectReviewSections(r,print){
+  const f=r.funding,e=r.earlier,w=r.work,c=r.counts,l=r.ledger,item=r.item,plan=r.plan,showActions=!print;
+  const tone=plan.status==="COMPLETED"?"green":plan.status==="IN_PROGRESS"?"teal":"purple";
+  const sections={};
+  const status=plan.status==="PLANNED"?"Planned":targetPlanLabel(plan.status);
+  const remainingKnown=!plan.projectId&&plan.version>=6;
+  const remaining=remainingKnown?Math.round((f.target-e.earlier)*100)/100:null;
+  const notices=[];
+  if(r.localPlan)notices.push("Work plan is stored only on this device.");
+  if(r.stale)notices.push("This is the last loaded snapshot. Refresh before relying on amounts.");
+  if(e.unclassified>0&&item.category!=="Savings")notices.push(money(e.unclassified)+" of recorded funding is not classified as earlier spending.");
+  if(e.unassigned>0)notices.push(money(e.unassigned)+" of earlier spending still needs a work item.");
+  if(l&&e.earlier>0)notices.push("Earlier spending and expense-register payments are separate to prevent double-counting. The register balance excludes earlier spending.");
+  if(r.linkedUnavailable)notices.push("Linked expense details are unavailable to this account. No register totals are inferred.");
+  if(l&&Math.abs(Number(l.budget)-f.target)>0.004)notices.push("Linked expense-project budget: "+money(l.budget)+". The balance here uses the family target budget.");
+  const summary='<div class="review-hero"><div><small>Work completion</small><strong>'+w.progress+'%</strong><span>'+h(w.done+" of "+w.count+" sub-projects completed")+'</span></div><span class="review-status review-'+tone+'">'+h(status)+'</span><div class="review-track" role="progressbar" aria-label="Work completion" aria-valuenow="'+w.progress+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+w.progress+'%"></i></div><div class="review-hero-bottom"><span>'+h(targetDueInfo(item.dueDate,r.today,plan.status==="COMPLETED").label)+'</span><span>Due '+h(reviewDate(item.dueDate))+'</span></div></div>'
+    +'<div class="review-counts">'+[["Planned",c.planned,"purple"],["In progress",c.progress,"teal"],["Completed",c.completed,"green"],["Overdue",c.overdue,"red"]].map(([label,n,t])=>'<div class="review-'+t+'"><strong>'+n+'</strong><small>'+label+'</small></div>').join("")+'</div>'
+    +'<h4>Project finances</h4><div class="review-metrics">'+reviewMoney("Target budget",f.target,"purple")+reviewMoney("Recorded contributions",f.saved,"teal")+reviewMoney(plan.version>=6?"Earlier expenditure confirmed":"Earlier expenditure allocated",e.earlier,"purple")+reviewMoney("Assigned to sub-projects",e.assigned,"teal")+reviewMoney("Earlier paid · unassigned",e.unassigned,"amber")+reviewMoney("Phase budgets",w.budget,"neutral")+(l?reviewMoney("Register paid",l.paid,"green")+reviewMoney("Register planned",l.planned,"amber")+reviewMoney(l.remaining<0?"Register over budget after planned":"Register budget left after planned",Math.abs(l.remaining),l.remaining<0?"red":"neutral"):remainingKnown?reviewMoney(remaining<0?"Earlier spending over budget":"Budget left · earlier payments only",Math.abs(remaining),remaining<0?"red":"neutral"):"")+reviewMoney(w.overallocated?"Phase budgets over target":"Budget not yet planned",w.overallocated||w.unallocated,w.overallocated?"red":"neutral")+'</div>'
+    +(notices.length?'<div class="review-alerts">'+notices.map(n=>'<p>'+h(n)+'</p>').join("")+'</div>':"")
+    +(showActions&&r.edit?'<div class="review-actions">'+(targetAllocationSupported()?reviewAction("allocate","✎ Allocate earlier spending"):"")+reviewAction("plan","▤ Edit work plan")+reviewAction("goal","✎ Edit target amount")+'</div>':"")
+    +'<h4>Next work</h4>'+(r.next.length?'<div class="review-list">'+r.next.slice(0,5).map(p=>'<div class="review-list-row"><div><strong>'+h(p.title)+'</strong><small>'+h((p.phase?p.phase+" · ":"")+reviewDate(p.date))+'</small></div><span class="review-status review-'+h(targetDueInfo(p.date,r.today,false).tone)+'">'+h(targetDueInfo(p.date,r.today,false).label)+'</span></div>').join("")+'</div>'+(r.next.length>5?'<p class="review-note">Next five of '+r.next.length+' pending work items; all sub-projects are in Work plan.</p>':""):'<p class="review-note">'+(w.count?"No pending work items.":"No work plan yet.")+'</p>')
+    +(item.notes?'<p class="review-note review-project-note">'+h(item.notes)+'</p>':"");
+  sections.overview=summary;
+  sections.work='<h4>Sub-projects · '+w.count+'</h4><p class="review-note">Work status is independent of money spent.</p>'+(!r.phases.length?'<p class="review-empty">No sub-projects yet.</p>':r.phases.map(p=>{
+    const t=p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"purple",taskDone=p.tasks.filter(t=>t.status==="COMPLETED").length;
+    return '<article class="review-phase"><div class="review-phase-heading"><strong>'+h(p.title)+'</strong><span class="review-status review-'+t+'">'+h(p.status==="PLANNED"?"Planned":targetPlanLabel(p.status))+'</span></div><div class="review-phase-progress"><div class="review-track"><i style="width:'+p.progress+'%"></i></div><strong>'+p.progress+'%</strong></div><div class="review-phase-meta"><span>Start '+h(reviewDate(p.started))+'</span><span class="'+(p.overdue?"review-overdue":"")+'">Due '+h(reviewDate(p.due))+'</span>'+(p.completed?'<span>Done '+h(reviewDate(p.completed))+'</span>':"")+'</div><div class="review-phase-money">'+reviewMoney("Planned budget",p.budget||0,"neutral")+reviewMoney("Earlier spent",p.earlier,"purple")+(p.linked?reviewMoney("Register paid",p.linked.paid,"green")+reviewMoney("Register planned",p.linked.planned,"amber"):"")+'</div>'
+      +(l&&!p.linked?'<small class="review-note">No matching register phase.</small>':"")+(p.notes?'<p class="review-phase-notes">'+h(p.notes)+'</p>':"")+(p.tasks.length?'<div class="review-tasks"><strong>'+taskDone+' / '+p.tasks.length+' tasks completed</strong>'+p.tasks.map(task=>'<div><span class="review-task-mark review-'+(task.status==="COMPLETED"?"green":task.status==="IN_PROGRESS"?"teal":"purple")+'">'+(task.status==="COMPLETED"?"✓":task.status==="IN_PROGRESS"?"◐":"○")+'</span><span>'+h(task.title)+'</span>'+(task.dueDate?'<small>'+h(reviewDate(task.dueDate))+'</small>':"")+'</div>').join("")+'</div>':"")+(showActions&&r.edit&&targetSubprojectsSupported()?reviewAction("progress","Update work", 'data-index="'+p.index+'"'):"")+'</article>';
+  }).join(""))+(showActions&&r.edit?'<div class="review-actions">'+reviewAction("plan","＋ Manage sub-projects")+'</div>':"");
+  const paymentList=(rows,planned)=>rows.length?'<div class="review-list">'+rows.map(p=>{
+    const phase=majorPlanPhaseName(p.majorPlanPhaseId);
+    return '<div class="review-payment"><div><strong>'+h(p.reason||p.sentTo||"Project payment")+'</strong><small>'+h(reviewDate(p.date)+(phase?" · "+phase:""))+'</small>'+(p.sentTo&&p.sentTo!==p.reason?'<small>'+h(p.sentTo)+'</small>':"")+(planned&&p.days!==null?'<span class="review-status review-'+(p.days<0?"red":p.days<=30?"amber":"neutral")+'">'+h(p.days<0?Math.abs(p.days)+"d overdue":p.days===0?"Due today":p.days+"d left")+'</span>':"")+'</div><div class="review-payment-right"><strong>'+h(money(p.amount))+'</strong>'+(showActions&&planned&&mayDelete(p)?reviewAction("paid","✓ Mark paid",'data-payment="'+h(p.id)+'"'):"")+'</div></div>';
+  }).join("")+'</div>':'<p class="review-note">No '+(planned?"planned":"paid")+' entries in the loaded register.</p>';
+  sections.payments=!l?'<h4>Project payments</h4><p class="review-empty">'+(r.linkedUnavailable?"Linked expense register is unavailable.":"Connect an expense project to track paid and planned transactions.")+'</p>'+(showActions&&!r.linkedUnavailable&&r.edit&&hasModuleAccess("EXPENSES")&&targetProjectLinksSupported()?'<div class="review-actions">'+(isAdmin()?reviewAction("create","＋ Create expense project"):"")+reviewAction("link","Link existing project")+'</div>':""):
+    '<h4>Payment monitor</h4><div class="review-metrics">'+reviewMoney("Register paid",l.paid,"green")+reviewMoney("All register planned",l.planned,"amber")+reviewMoney("Overdue · loaded entries",r.overdueTotal,"red")+reviewMoney("Next 30 days · loaded entries",r.dueThirty,"purple")+'</div>'
+    +(r.detailPartial?'<p class="review-alerts">Register totals include all '+h(l.count)+' entries. This view contains '+(r.paid.length+r.due.length)+' loaded paid or planned entries. Upcoming and overdue subtotals are for loaded entries only.</p>':"")
+    +((l.unmappedPaid||l.unmappedPlanned)?'<p class="review-alerts">Not mapped to work phases: '+h(money(l.unmappedPaid))+' paid · '+h(money(l.unmappedPlanned))+' planned.</p>':"")
+    +(showActions?'<div class="review-actions">'+(activeQuickExpenseProject(r.project.id)?reviewAction("expense","＋ New expense")+reviewAction("planned","＋ Planned payment"):"")+reviewAction("ledger","Open expense register")+'</div>':"")
+    +'<h4>Upcoming &amp; overdue payments</h4>'+paymentList(r.due.slice(0,10),true)+(r.due.length>10?'<p class="review-note">Showing first 10 of '+r.due.length+' loaded planned payments. Open the register for the rest.</p>':"")
+    +'<h4>Recent paid expenses</h4>'+paymentList(r.paid.slice(0,10),false)+(r.paid.length>10?'<p class="review-note">Showing latest 10 of '+r.paid.length+' loaded paid expenses.</p>':"");
+  return sections;
+}
+function showProjectReviewTab(tab){
+  const dialog=$("projectReviewDialog"),body=$("projectReviewBody");
+  if(!["overview","work","payments"].includes(tab))return;
+  all("[data-review-tab]",dialog).forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.reviewTab===tab)));
+  all("[data-review-panel]",body).forEach(p=>p.classList.toggle("hidden",p.dataset.reviewPanel!==tab));
+  if(dialog.open)dialog.scrollTop=0;
+}
+function openProjectReview(id){
+  const review=currentProjectReview(id);if(!review)return;
+  $("projectReviewDialog").dataset.targetId=id;
+  $("projectReviewTitle").textContent=review.item.title;
+  $("projectReviewMeta").textContent=(review.item.category||"Project")+" · "+memberName(review.item.ownerId);
+  const sections=projectReviewSections(review,false);
+  $("projectReviewBody").innerHTML=Object.entries(sections).map(([key,markup])=>'<section data-review-panel="'+key+'">'+markup+'</section>').join("");
+  $("projectReviewWorkTab").textContent="Work plan ("+review.work.count+")";
+  showProjectReviewTab("overview");openDialog("projectReviewDialog");$("projectReviewDialog").scrollTop=0;
+}
+function handleProjectReviewAction(event){
+  const button=event.target.closest("[data-review-action]");if(!button)return;
+  const r=currentProjectReview($("projectReviewDialog").dataset.targetId);if(!r)return;
+  const action=button.dataset.reviewAction,id=r.item.id;
+  if(action==="print"){printProjectReview(id);return;}
+  if(["allocate","goal","plan","progress","create","link"].includes(action)&&!r.edit)return;
+  if(["create","link","expense","planned","ledger","paid"].includes(action)&&!hasModuleAccess("EXPENSES"))return;
+  if(["expense","planned","ledger","paid"].includes(action)&&!r.project)return;
+  if(action==="paid"){
+    const p=r.due.find(e=>e.id===button.dataset.payment);if(!p||!mayDelete(p))return;
+  }
+  $("projectReviewDialog").close();
+  if(action==="allocate")openEarlierSpending(id);
+  else if(action==="goal")editTarget(id,false);
+  else if(action==="plan")editTarget(id,true);
+  else if(action==="progress")openQuickPhase(id,Number(button.dataset.index),false);
+  else if(action==="create")createTargetProject(id);
+  else if(action==="link"){editTarget(id);$("targetProjectSelect").focus();}
+  else if(action==="expense")openGoalProjectExpense(r.project.id,"");
+  else if(action==="planned")openMajorPlanExpense(r.project.id,true,"");
+  else if(action==="ledger")openProjectLedger(r.project.id);
+  else if(action==="paid")openPlannedPayment(button.dataset.payment);
+}
+function printProjectReview(id){
+  const r=currentProjectReview(id);if(!r)return;
+  const s=projectReviewSections(r,true),family=state.data.settings.familyName||"Our Family Hub";
+  const win=window.open("","projectDetailsReport","width=1000,height=840");if(!win)return toast("Allow pop-ups to open the project report.","error");
+  win.document.open();
+  win.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+h(r.item.title)+' · Project review</title><style>@page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{margin:0;background:#f1f4f6;color:#202336;font:12px/1.45 Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}main{background:white;padding:22px;max-width:820px;margin:auto}h1{font-size:24px;margin:3px 0}h2{font-size:17px;border-bottom:2px solid #5545a5;margin:20px 0 8px;padding-bottom:4px}h4{font-size:13px;margin:14px 0 6px}p{margin:6px 0}small{font-size:10px;color:#50566a;display:block}strong{display:block;overflow-wrap:anywhere}.review-hero{background:#e8e5f7;padding:12px;border-radius:10px;display:grid;grid-template-columns:1fr auto;gap:6px}.review-hero strong{font-size:22px}.review-track{height:7px;background:#d8d4e3;border-radius:6px;overflow:hidden;grid-column:1/-1}.review-track i{display:block;height:100%;background:#188b80}.review-hero-bottom{display:flex;justify-content:space-between;grid-column:1/-1}.review-counts,.review-metrics,.review-phase-money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0}.review-metric,.review-counts>div{border:1px solid #dadce3;padding:8px;border-radius:7px}.review-metric strong{font-size:13px}.review-purple{background:#eeebfa;color:#49358a}.review-teal{background:#e2f3f0;color:#12675e}.review-green{background:#e6f5e9;color:#21633c}.review-amber{background:#fff4d9;color:#79520e}.review-red{background:#fce9e9;color:#9a2433}.review-neutral{background:#f2f3f7;color:#43495e}.review-status{font-size:10px;border-radius:20px;padding:4px 8px;align-self:start;display:inline-block;white-space:nowrap}.review-alerts{background:#fff5dd;padding:8px;border-left:3px solid #c88b27;margin:7px 0}.review-note,.review-empty{color:#616678;font-size:11px}.review-phase{padding:9px;border:1px solid #d9dde6;border-radius:8px;margin:8px 0;break-inside:avoid}.review-phase-heading,.review-list-row,.review-payment,.review-phase-progress{display:flex;gap:8px;justify-content:space-between;align-items:center}.review-phase-progress .review-track{flex:1}.review-phase-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:#555}.review-overdue{color:#a62c2c}.review-phase-notes{white-space:pre-wrap}.review-list-row,.review-payment{padding:7px 3px;border-bottom:1px solid #e1e2e8;break-inside:avoid}.review-payment-right{text-align:right}.review-tasks>div{display:flex;gap:5px;align-items:center;font-size:10px}.review-task-mark{padding:2px 5px;border-radius:4px}.review-tasks small{margin-left:auto}.print-tools{position:sticky;top:0;display:flex;justify-content:flex-end;gap:8px;background:white;padding:8px;border-bottom:1px solid #ddd}.print-tools button{background:#5545a5;color:white;border:0;padding:8px 14px;border-radius:7px}.foot{font-size:10px;color:#555;margin-top:14px}@media(max-width:560px){main{padding:12px}.review-metrics,.review-phase-money{grid-template-columns:repeat(2,minmax(0,1fr))}}@media print{body{background:white}main{padding:0}.print-tools{display:none}.review-metrics,.review-phase-money{grid-template-columns:repeat(4,minmax(0,1fr))}h2,h4{break-after:avoid}.review-metric,.review-counts,.review-hero{break-inside:avoid}}</style></head><body><div class="print-tools"><button onclick="window.close()">Close</button><button onclick="window.print()">Print / Save PDF</button></div><main><small>'+h(family)+' · Project review</small><h1>'+h(r.item.title)+'</h1><p>'+h(memberName(r.item.ownerId))+' · '+h(reviewDate(r.today))+'</p><h2>Overview</h2>'+s.overview+'<h2>Work plan</h2>'+s.work+'<h2>Payments</h2>'+s.payments+'<p class="foot">Read-only report · Earlier spending and register entries remain separate. Generated '+h(reviewDate(r.today))+' · FE '+h(FRONTEND_VERSION)+'</p></main></body></html>');
+  win.document.close();try{win.opener=null;}catch(error){}
+}
+
 function renderTargets(){
   const items=hasModuleAccess("TARGETS")?state.data.targets:[],today=todayIso(),totals=targetSummaryTotals(items);
   const entries=items.map(function(item){const funding=targetFunding(item),plan=targetPlanFor(item),done=plan.phases.filter(function(p){return p.status==="COMPLETED";}).length;return {item,funding,plan,done,due:targetDueInfo(item.dueDate,today,plan.status==="COMPLETED")};});
@@ -3788,6 +3926,7 @@ function renderTargets(){
     }).join("");
     const edit=mayDelete(x),localPlan=(!targetPlansSynced()||!x.planJson)&&!!localTargetPlan(x);
     return '<article class="target-card target-planner-card" data-target-id="'+h(x.id)+'"><div class="target-card-heading"><div class="target-card-category"><span class="target-category-icon">'+h(({Home:"⌂",Travel:"✈",Savings:"₹",Education:"▤",Health:"✚",Purchase:"◇",Celebration:"✦"})[x.category]||"◎")+'</span><span>'+h(x.category||"Family goal")+' · '+h(memberName(x.ownerId))+'</span></div><span class="target-chip target-tone-'+e.due.tone+'">'+h(e.due.label)+'</span></div><h3>'+h(x.title)+'</h3><div class="target-due-date">'+(x.dueDate?'Due '+h(formatDate(x.dueDate)):"No date set")+'</div>'+
+      (x.category!=="Savings"?'<button type="button" class="project-review-launch" data-action="project-review" data-id="'+h(x.id)+'"><span>▤</span><strong>Project details</strong><b aria-hidden="true">›</b></button>':"")+
       '<div class="target-funding-block"><div class="target-section-label"><strong>Funding</strong><span class="target-chip target-tone-'+(f.funded?"green":"purple")+'">'+h(financialLabel)+' · '+f.percent+'%</span></div><div class="target-funding-values"><div><small>Contributed / recorded</small><strong>'+h(money(f.saved))+'</strong>'+(edit&&targetSubprojectsSupported()?'<button type="button" class="target-amount-edit" data-action="correct-target-amount" data-id="'+h(x.id)+'">✎ Edit amount</button>':"")+'</div><div><small>Target</small><strong>'+h(money(f.target))+'</strong></div></div><div class="target-progress-track" role="progressbar" aria-label="Funding" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+f.bar+'"><div class="target-progress-fill '+(f.funded?"funded":"")+'" style="width:'+f.bar+'%"></div></div><div class="target-funding-balance '+(f.surplus?"positive":"")+'">'+h(f.surplus?money(f.surplus)+" surplus":f.funded?"Funding goal reached":money(f.remaining)+" still needed")+'</div></div>'+
       (targetAllocationSupported()&&x.category!=="Savings"?projectSpendingOverview(x,p):spent&&!p.projectId?'<div class="spent-box"><strong>Spent '+h(money(spent))+' · '+(f.target?Number((100*spent/f.target).toFixed(2)):0)+'% of budget</strong><br>Unspent funds '+h(money(f.saved-spent))+' · '+(spent>f.target?'Over budget ':'Budget left ')+h(money(Math.abs(f.target-spent)))+'</div>':"")+
       '<div class="target-completion-block"><div class="target-section-label"><strong>Sub-projects &amp; completion</strong><span class="target-chip target-tone-'+(p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"neutral")+'">'+h(targetPlanLabel(p.status))+'</span></div>'+(phaseCount?'<div class="target-progress-track target-phase-track" role="progressbar" aria-label="Completed phases" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+phasePct+'"><div class="target-progress-fill" style="width:'+phasePct+'%"></div></div><details class="target-phase-details" open><summary>'+e.done+' of '+phaseCount+(targetSubprojectsSupported()?' sub-projects complete · ':' phases complete · ')+phasePct+'% work</summary>'+targetWorkOverview(x,p,today)+'<div class="phase-read-wrap"><table class="phase-read-table"><thead><tr><th>Sub-project</th><th>Status</th><th>Budget / paid</th></tr></thead><tbody>'+(phaseRows||'<tr><td colspan="3">No sub-projects match this work filter.</td></tr>')+'</tbody></table></div>'+targetProgressHistory(p)+'</details>':'<small class="target-no-phases">No sub-projects added'+(edit?" · Add one to start planning.":".")+'</small>')+(edit&&targetSubprojectsSupported()?'<div class="subproject-action-bar"><button type="button" class="primary-button" data-action="add-target-subproject" data-id="'+h(x.id)+'">＋ Sub-project</button><button type="button" class="secondary-button" data-action="plan-target" data-id="'+h(x.id)+'">▤ Manage plan</button></div>':"")+(phaseCount&&phaseMetrics.budget>0?'<small class="target-plan-budget">Phase budget '+h(money(phaseMetrics.budget))+' · '+h(phaseMetrics.overallocated?money(phaseMetrics.overallocated)+" over target":money(phaseMetrics.unallocated)+" unallocated")+'</small>':"")+(localPlan?'<small class="target-device-label">Device-only plan</small>':"")+'</div>'+

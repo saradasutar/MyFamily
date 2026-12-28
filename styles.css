@@ -2549,3 +2549,78 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 #view-targets .work-log{background:#0c766e;color:white;border:0;font-size:.86rem;padding:11px;border-radius:11px}
 #targetDialog .phase-spent{background:#edfbf7;border-color:#76bdb1;font-weight:700}
 #targetDialog .target-phase-fields:has(.phase-spent) label:last-child{grid-column:1/-1}
+
+/* Shared goal work register: inline editing, status filters and responsive table. */
+#targetDialog { width:min(1180px,calc(100% - 28px)); }
+#targetDialog form { min-width:0; }
+#targetDialog .target-editor-jumps > button[aria-pressed="true"]{background:#5542a5!important;color:#fff!important;border-color:#5542a5!important}
+#targetDialog .target-editor-jumps > button[aria-pressed="true"] #targetPhaseCount{color:#fff;background:#ffffff30}
+#targetDialog .target-plan-editor { gap:10px; }
+#targetDialog .phase-filter-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#targetDialog .phase-filter-bar button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:42px;gap:3px;border:1px solid #cbd1db;background:#fff;color:#515464;font-weight:750;padding:6px 2px;border-radius:9px;font-size:clamp(.62rem,1.4vw,.78rem);line-height:1.15}
+#targetDialog .phase-filter-bar button b{font-size:.85rem;line-height:1}
+#targetDialog .phase-filter-bar button[data-phase-filter="PLANNED"]{background:#f1ecff;color:#58429b}
+#targetDialog .phase-filter-bar button[data-phase-filter="IN_PROGRESS"]{background:#fff2d4;color:#8a5100}
+#targetDialog .phase-filter-bar button[data-phase-filter="COMPLETED"]{background:#e0f5e8;color:#176841}
+#targetDialog .phase-filter-bar button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-2px}
+#targetDialog .phase-table-hint{color:#50635f;font-size:.72rem;margin:0}
+#targetDialog .phase-table-scroll{max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;border:1px solid #d9e4e1;border-radius:10px;background:white;scrollbar-width:thin;scroll-padding-left:125px}
+#targetDialog .phase-table-scroll:empty{display:none}
+#targetDialog .phase-edit-table{width:100%;min-width:1040px;table-layout:fixed;border-collapse:separate;border-spacing:0;margin:0;font-size:.76rem}
+#targetDialog .phase-edit-table th{background:#315e5a;color:white;text-transform:none;letter-spacing:0;padding:9px 5px;text-align:left;white-space:normal;border:0;font-size:.68rem}
+#targetDialog .phase-edit-table th:nth-child(1){width:136px}
+#targetDialog .phase-edit-table th:nth-child(2){width:116px}
+#targetDialog .phase-edit-table th:nth-child(3){width:57px}
+#targetDialog .phase-edit-table th:nth-child(4),#targetDialog .phase-edit-table th:nth-child(5){width:100px}
+#targetDialog .phase-edit-table th:nth-child(6),#targetDialog .phase-edit-table th:nth-child(7){width:126px}
+#targetDialog .phase-edit-table th:nth-child(8){width:175px}
+#targetDialog .phase-edit-table th:nth-child(9){width:105px}
+#targetDialog .phase-edit-table tr.target-phase-editor-row{display:table-row!important;margin:0!important;padding:0!important;border:0;border-radius:0;overflow:visible;background:#fff!important}
+#targetDialog .phase-edit-table tr.target-phase-editor-row.hidden{display:none!important}
+#targetDialog .phase-edit-table tr[data-status="PLANNED"]{--phase-bg:#f4f0ff;--phase-ink:#594396;--phase-border:#d8cdef}
+#targetDialog .phase-edit-table tr[data-status="IN_PROGRESS"]{--phase-bg:#fff4df;--phase-ink:#855000;--phase-border:#f1d49c}
+#targetDialog .phase-edit-table tr[data-status="COMPLETED"]{--phase-bg:#e8f6ed;--phase-ink:#176a43;--phase-border:#bfe3cd}
+#targetDialog .phase-edit-table td{padding:5px;background:var(--phase-bg,#fff);border-bottom:1px solid var(--phase-border,#ddd);vertical-align:middle;white-space:normal}
+#targetDialog .phase-edit-table th:first-child,#targetDialog .phase-edit-table td:first-child{position:sticky;left:0;z-index:1;box-shadow:2px 0 3px #00000010}
+#targetDialog .phase-edit-table th:first-child{z-index:2}
+#targetDialog .phase-edit-table :is(input,select,textarea){width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:1px solid var(--phase-border,#ddd);border-radius:6px;background:#fff;font-size:.78rem!important;min-height:39px!important;padding:6px 5px!important;margin:0;color:#24263b}
+#targetDialog .phase-edit-table .target-phase-name{font-weight:750;color:var(--phase-ink)}
+#targetDialog .phase-edit-table .target-phase-state{color:var(--phase-ink);font-weight:700}
+#targetDialog .phase-edit-table .target-phase-progress{padding:4px!important;text-align:center;font-weight:750;color:var(--phase-ink)}
+#targetDialog .phase-edit-table textarea{min-height:41px!important;resize:vertical;line-height:1.25}
+#targetDialog .phase-edit-table :is(input,select,textarea):focus{outline:2px solid #6955b4;outline-offset:-1px}
+#targetDialog .phase-row-actions{display:flex;gap:3px}
+#targetDialog .phase-row-actions button{border:1px solid #ced6d5;border-radius:6px;min-width:30px;min-height:35px;background:#fff;color:#23645d;font-weight:800;font-size:1rem;padding:0}
+#targetDialog .phase-row-actions button:last-child{color:#a73448;background:#fff2f3}
+#targetDialog .phase-row-actions button:disabled{opacity:.35}
+#view-targets .phase-read-wrap{overflow:hidden;max-width:100%;border-radius:8px;border:1px solid #dce4e1;margin-top:6px}
+#view-targets .phase-read-table{width:100%;table-layout:fixed;min-width:0;border-collapse:collapse;font-size:.73rem}
+#view-targets .phase-read-table th{background:#356b64;color:#fff;text-transform:none;letter-spacing:0;padding:7px 5px;font-size:.65rem;text-align:left;white-space:normal}
+#view-targets .phase-read-table th:first-child{width:43%}
+#view-targets .phase-read-table th:nth-child(2){width:23%}
+#view-targets .phase-read-table th:last-child{width:34%}
+#view-targets .phase-read-table td{padding:7px 5px;vertical-align:top;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid #e1e6e4}
+#view-targets .phase-read-table tr:last-child td{border-bottom:0}
+#view-targets .phase-read-table tr.phase-read-purple td{background:#f3effe;color:#564394}
+#view-targets .phase-read-table tr.phase-read-teal td{background:#fff4dd;color:#855000}
+#view-targets .phase-read-table tr.phase-read-green td{background:#e5f6ea;color:#176841}
+#view-targets .phase-read-table small{display:block;font-size:.65rem;margin-top:3px;line-height:1.3;color:inherit;white-space:normal}
+#view-targets .phase-name-edit{padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;font-weight:800;white-space:normal;overflow-wrap:anywhere;max-width:100%;cursor:pointer}
+#view-targets .phase-name-edit span{color:#59429e}
+#view-targets .phase-read-notes{white-space:pre-wrap!important}
+#view-targets .phase-read-status{font-weight:750;display:block}
+#view-targets .phase-read-money{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:720px){
+ #targetDialog{width:100%;max-width:100%}
+ #targetDialog .phase-edit-table{min-width:1020px}
+ #targetDialog .phase-edit-table th:nth-child(1){width:122px}
+ #targetDialog .phase-edit-table th:nth-child(2){width:105px}
+ #targetDialog .phase-edit-table th:nth-child(3){width:51px}
+ #targetDialog .phase-table-scroll{scroll-padding-left:112px}
+ #targetDialog .phase-edit-table :is(input,select,textarea){font-size:16px!important}
+ #targetDialog .phase-edit-table .target-phase-state{font-size:.75rem!important}
+}
+#targetDialog form{grid-template-columns:minmax(0,1fr)}
+#targetDialog .target-plan-editor{grid-template-columns:minmax(0,1fr)}
+#targetDialog:not(:has(#targetPlanEditor:not(.hidden))){width:min(680px,calc(100% - 28px))}
+@media(max-width:720px){#targetDialog:not(:has(#targetPlanEditor:not(.hidden))){width:100%;max-width:100%}}

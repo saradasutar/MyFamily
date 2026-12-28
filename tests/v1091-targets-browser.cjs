@@ -44,7 +44,7 @@ async function main(){
    if(withProjects){data.majorPlans=[{id:"P1",name:"House construction",status:"ACTIVE",proposedAmount:10000},{id:"P2",name:"Renovation",status:"ACTIVE",proposedAmount:3000},{id:"P3",name:"Archived project",status:"ARCHIVED",proposedAmount:1000}];data.majorPlanPhases=[{id:"PH1",majorPlanId:"P1",name:"Materials",active:true,sortOrder:1},{id:"PH2",majorPlanId:"P1",name:"Archived phase",active:false,sortOrder:2},{id:"PH3",majorPlanId:"P2",name:"Painting",active:true,sortOrder:1}];}
    data.user.role=role;
    data.targets=[{id:"T1",title:"Bhubaneswar home completion",category:"Home",targetAmount:700000,currentAmount:0,ownerId:"M1",dueDate:"2027-12-31",createdBy:"M1",updatedAt:"2026-12-20T08:00:00Z"},{id:"T2",title:"Village home completion",category:"Home",targetAmount:50000,currentAmount:250000,ownerId:"M2",dueDate:"2027-03-31",createdBy:"M2",updatedAt:"2026-12-20T08:00:00Z"}];
-   if(withTargetSync)data.targetPlanningVersion=2;
+   if(withTargetSync)data.targetPlanningVersion=3;
    const context=await browser.newContext({viewport,reducedMotion:'reduce',timezoneId:'Asia/Kolkata',serviceWorkers:'block'});
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
@@ -62,7 +62,7 @@ async function main(){
      if(action==='bootstrap')result=data;
      else if(action==='version')result={version};
      else if(action==='updateTargetPlan'){const item=data.targets.find(t=>t.id===payload.id);if(!withTargetSync||!item||payload.expectedUpdatedAt!==item.updatedAt||!(role==="ADMIN"||item.createdBy===data.user.id))ok=false;else Object.assign(item,{title:payload.title,targetAmount:Number(payload.targetAmount),dueDate:payload.dueDate,category:payload.category,ownerId:payload.ownerId,notes:payload.notes,planJson:JSON.stringify(payload.plan),updatedAt:"2026-12-21T08:00:00Z"});}
-     else if(action==='createTarget') {data.targets.push({...payload,id:"NEW_TARGET",currentAmount:0,targetAmount:Number(payload.targetAmount),createdBy:data.user.id,updatedAt:"2026-12-21T08:00:00Z"});result={id:"NEW_TARGET"};}
+     else if(action==='createTarget') {data.targets.push({...payload,planJson:JSON.stringify(payload.plan||{}),id:"NEW_TARGET",currentAmount:0,targetAmount:Number(payload.targetAmount),createdBy:data.user.id,updatedAt:"2026-12-21T08:00:00Z"});result={id:"NEW_TARGET"};}
      else if(action==='addContribution') {const item=data.targets.find(t=>t.id===payload.targetId);if(!item)ok=false;else item.currentAmount+=Number(payload.amount);}
      else if(action==='createExpense') {expenseWrites.push(payload);const savedId=expenseWrites.length===1?'SAVED':'SAVED'+expenseWrites.length;data.expenses.push({...expense(savedId,payload.date,Number(payload.amount),payload.reason,payload.entryType==='PREPLANNED'?'PLANNED':'PAID'),...payload,id:savedId,amount:Number(payload.amount)});result={message:'Saved'};}
      else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
@@ -143,6 +143,7 @@ async function main(){
   assert(await page.locator('#targetTitle').isEnabled());
   await page.locator('#targetTitle').fill("Village renovation");
   await page.locator('#targetAmount').fill("300000");
+  await page.locator('#targetJumpPhases').click();
   await page.locator('#targetTemplate').click();
   await page.locator('.target-phase-budget').first().fill("150000");
   await page.locator('.target-phase-progress').first().fill("50");
@@ -155,7 +156,6 @@ async function main(){
   await page.locator('.target-phase-description').first().fill("Record bills, approvals and final inspection.");
   await page.screenshot({path:path.join(out,"desktop-target-detail-planning.png"),fullPage:true});
   for(const row of await page.locator('.target-phase-editor-row').all()){
-    if(!(await row.evaluate(el=>el.open)))await row.locator('summary').click();
     await row.locator('.target-phase-state').selectOption("COMPLETED");
   }
   await page.locator('#targetPlanStatus').selectOption("COMPLETED");
@@ -186,7 +186,9 @@ async function main(){
   const work=page.locator('[data-target-id="T2"]');
   await work.locator('[data-action="record-work"]').click();
   assert.equal(await page.locator('.phase-spent').inputValue(),"250000");
+  await page.locator('#targetJumpGoal').click();
   await page.locator('#targetAmount').fill("400000");
+  await page.locator('#targetJumpPhases').click();
   await page.locator('.target-phase-name').fill("House works");
   await page.locator('.target-phase-description').fill("Roof done");
   await page.locator('.target-phase-progress').fill("45");
@@ -198,6 +200,26 @@ async function main(){
   assert(!run.requests.includes("addContribution"));
   await work.locator('[data-action="record-work"]').click();
   assert.equal(await page.locator('.phase-spent').inputValue(),"250000");
+  await page.locator('#targetDialog [data-close]').first().click();
+  await page.locator('[data-open="targetDialog"]').first().click();
+  await page.locator('#targetTitle').fill("New test project");
+  await page.locator('#targetAmount').fill("10000");
+  await page.locator('#targetJumpPhases').click();
+  await page.locator('#targetAddPhase').click();
+  await page.locator('.target-phase-name').fill("Painting");
+  await page.locator('.target-phase-budget').fill("5000");
+  await page.locator('.target-phase-progress').fill("25");
+  await page.locator('#targetAddPhase').click();
+  await page.locator('.target-phase-name').nth(1).fill("Final review");
+  await page.locator('[data-phase-filter="IN_PROGRESS"]').click();
+  assert.equal(await page.locator('.target-phase-editor-row:visible').count(),1);
+  await page.locator('#targetSaveButton').click();
+  await page.locator('#targetDialog[open]').waitFor({state:"hidden"});
+  const created=run.data.targets.find(t=>t.id==="NEW_TARGET");
+  assert.equal(JSON.parse(created.planJson).phases.length,2);
+  const newCard=page.locator('[data-target-id="NEW_TARGET"]');
+  await newCard.locator('[data-action="edit-target-phase"]').first().click();
+  assert.equal(await page.locator('.target-phase-name').first().inputValue(),"Painting");
   assert.deepEqual(errors,[]);
   await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");

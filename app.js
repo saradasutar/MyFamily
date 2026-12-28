@@ -1666,6 +1666,7 @@ function bindActions() {
     if (action === "delete-income") confirmDelete("deleteIncome", id, "Delete this income entry?");
     if (action === "contribute") openContribution(id);
     if (action === "edit-target") editTarget(id);
+    if (action === "link-target-project") {editTarget(id);$("targetProjectSelect").focus();}
     if (action === "record-work"){
       editTarget(id,true);
       if($("targetDialog").open&&$("targetEditId").value===id&&!targetEditorPhases().length){
@@ -3517,7 +3518,7 @@ function goalProjectPanel(item,plan){
   if(!project){
     if(plan.projectId)return '<div class="goal-project-card"><strong>Linked project unavailable</strong><small>Review the link in Edit target.</small></div>';
     if(!mayDelete(item)||item.category==="Savings")return "";
-    return '<div class="goal-project-setup"><div><strong>Connect project expenses</strong><small>Track paid and planned amounts from the expense register.</small></div><div class="goal-project-actions">'+(isAdmin()?'<button type="button" class="primary-button" data-action="create-target-project" data-id="'+h(item.id)+'">＋ Create project</button>':'')+'<button type="button" class="secondary-button" data-action="edit-target" data-id="'+h(item.id)+'">Link existing</button></div></div>';
+    return '<div class="goal-project-setup"><div><strong>Connect project expenses</strong><small>Track paid and planned amounts from the expense register.</small></div><div class="goal-project-actions">'+(isAdmin()?'<button type="button" class="primary-button" data-action="create-target-project" data-id="'+h(item.id)+'">＋ Create project</button>':'')+'<button type="button" class="secondary-button" data-action="link-target-project" data-id="'+h(item.id)+'">Link existing</button></div></div>';
   }
   const calc=majorPlanTotals(project),budget=Number(item.targetAmount||0),remaining=budget-calc.paid,after=remaining-calc.planned,used=budget?Math.round(100*calc.paid/budget):0,committed=budget?Math.min(100,Math.max(0,100*calc.planned/budget)):0,bar=Math.max(0,Math.min(100,used));
   const mapped=new Set(plan.phases.map(p=>p.projectPhaseId).filter(Boolean));

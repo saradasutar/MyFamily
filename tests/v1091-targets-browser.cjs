@@ -167,7 +167,7 @@ async function main(){
   assert.equal(run.data.targets[1].targetAmount,300000);
   let savedPlan=JSON.parse(run.data.targets[1].planJson);
   assert.equal(savedPlan.status,"COMPLETED");
-  assert.equal(savedPlan.version,2);assert.equal(savedPlan.phases[0].budget,150000);assert.equal(savedPlan.phases[0].progress,100);assert.equal(savedPlan.phases[0].startDate,"2027-01-10");assert.equal(savedPlan.phases[0].details,"Record bills, approvals and final inspection.");
+  assert.equal(savedPlan.version,3);assert.equal(savedPlan.phases[0].budget,150000);assert.equal(savedPlan.phases[0].progress,100);assert.equal(savedPlan.phases[0].startDate,"2027-01-10");assert.equal(savedPlan.phases[0].details,"Record bills, approvals and final inspection.");
   await page.locator('[data-target-id="T2"] [data-action="plan-target"]').click();
   assert.equal(await page.locator('.target-phase-budget').first().inputValue(),"150000");
   await page.locator('#targetDialog [data-close]').first().click();

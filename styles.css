@@ -2955,3 +2955,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 @media(max-width:720px){.cost-rule-member-list{grid-template-columns:minmax(0,1fr)}.project-responsibility-summary{padding:8px}.major-plan-phase-row .phase-cost-details{grid-column:1/-1}}
 
 .project-cost-transfers{background:#eaf5f1;border-radius:9px;padding:8px;margin:7px 0;color:#1e6256;font-size:.76rem}.project-cost-transfers>strong{display:block;margin-bottom:4px}.project-cost-transfers>div{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #d0e5dd}.project-cost-transfers>div:last-child{border-bottom:0}
+
+/* Override the full-width mobile form-input sizing for actual checkboxes. */
+#expenseForm label.expense-use-rule{justify-content:flex-start;min-width:0;max-width:100%;padding:4px 0;gap:8px}
+#expenseForm label.expense-use-rule input[type=checkbox],#majorPlanDialog .cost-rule-member input[type=checkbox]{width:19px!important;min-width:19px!important;max-width:19px!important;height:19px!important;min-height:0!important;max-height:19px!important;padding:0!important;margin:0!important;flex:0 0 19px!important;border-radius:4px}
+#expenseForm label.expense-use-rule span{min-width:0;overflow-wrap:anywhere;font-size:.78rem;line-height:1.35}

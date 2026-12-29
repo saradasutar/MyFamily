@@ -375,6 +375,9 @@ async function main(){
   await page.locator('#expenseMajorPlanPhase').selectOption('PH1');
   assert(await page.locator('#expenseUseRule').isChecked());
   assert((await page.locator('#expenseCostSummary').innerText()).includes('60%'));
+  const useRuleBox=await page.locator('#expenseUseRule').boundingBox();assert(useRuleBox.width<=24&&useRuleBox.height<=24,'Project arrangement checkbox must remain compact');
+  await page.locator('#expenseCostPanel').screenshot({path:path.join(out,'mobile-project-cost-panel.png')});
+  await page.evaluate(()=>{document.getElementById('expenseDialog').scrollTop=0});
   await page.screenshot({path:path.join(out,'mobile-project-expense.png')});
   const projectDialog=await page.locator('#expenseDialog').boundingBox();
   assert(projectDialog.width<=390&&projectDialog.height<840,'Project expense must fit mobile viewport');

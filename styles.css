@@ -2907,3 +2907,49 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .expense-party-pair>small{color:#6b7280;font-size:.68rem}
 .expense-party-pair>strong{color:#187166;font-size:.8rem;overflow-wrap:anywhere}
 .session-login-note{display:block;margin-top:-3px;font-size:.72rem;line-height:1.4;color:var(--muted)}
+
+/* v1.1.03 — common-family expenditure, compact cost responsibility */
+#expenseForm [hidden]{display:none!important}
+#expenseForm .expense-cost-panel{background:#f1f7f5;border:1px solid #d1e5dd;border-radius:12px;padding:10px 12px;min-width:0;margin:2px 0 8px}
+.expense-cost-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.expense-cost-heading>div{min-width:0;display:grid;gap:3px}
+.expense-cost-heading strong{color:#155e52;font-size:.88rem}
+.expense-cost-heading small{color:#435e58;line-height:1.35;overflow-wrap:anywhere}
+#expenseForm .expense-use-rule{display:flex;align-items:center;gap:7px;margin:6px 0 0;font-weight:700;color:#24594e}
+.expense-use-rule input,.cost-rule-member input[type=checkbox]{width:17px;height:17px;accent-color:#08766b;flex:none}
+.expense-cost-preview{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.expense-cost-preview:empty{display:none}
+.expense-cost-preview span{padding:4px 7px;border-radius:8px;background:#fff;color:#0d6557;font-weight:700;font-size:.72rem;border:1px solid #c9ded7}
+#expenseCostWarning,.cost-rule-notice{color:#855412;background:#fff5db;border-radius:8px;padding:7px 9px;font-size:.76rem;line-height:1.4;margin:5px 0 0;overflow-wrap:anywhere}
+#expenseForm.quick-expense-mode .quick-payer-section{padding:6px 8px 4px;border-radius:10px}
+#expenseForm.quick-expense-mode #expensePayerChips button{min-height:38px;padding:6px 10px}
+#expenseForm.quick-expense-mode #expenseSharingShortcut{white-space:nowrap;padding:7px 8px;background:#fff;border:1px solid #c9ded7;border-radius:8px}
+#expenseForm:not(.quick-expense-mode) .quick-expense-choice-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+.project-cost-editor{background:#eef8f5;border:1px solid #cce5dc;border-radius:13px;padding:12px;display:grid;gap:8px}
+.project-cost-editor h4,.project-responsibility-summary h4{margin:0;color:#155e52;font-size:1rem}
+.project-cost-editor p{margin:0;font-size:.8rem}
+.cost-rule-select{display:grid;gap:4px}
+.cost-rule-mode{width:100%;min-width:0}
+.cost-rule-members{margin-top:8px}
+.cost-rule-member-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px;margin:7px 0}
+.cost-rule-member{background:white;border:1px solid #d8e6df;border-radius:8px;padding:6px;display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0}
+.cost-rule-member>label{display:flex!important;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.cost-rule-member .cost-rule-percent{flex:0 0 78px}
+.cost-rule-percent input{width:58px!important;min-width:0;padding:5px!important}
+.cost-rule-total{color:#305c51;font-weight:650}
+.major-plan-phase-row .phase-cost-details{grid-column:1/-1;background:#f5f7fa;border:1px solid #dee5eb;padding:7px;border-radius:8px;min-width:0}
+.phase-cost-details summary{font-weight:700;color:#53628a;font-size:.77rem;cursor:pointer}
+.phase-cost-details[open] summary{margin-bottom:9px}
+.phase-cost-caption{grid-column:1/-1;font-size:.72rem;color:#157267;overflow-wrap:anywhere}
+.project-responsibility-summary{padding:11px;border-radius:13px;border:1px solid #d2e2dd;background:#f7fbfa;margin:9px 0;min-width:0}
+.project-responsibility-summary>header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.project-responsibility-summary>header small{font-size:.75rem;color:#4b615b;overflow-wrap:anywhere}
+.cost-table-scroll{overflow-x:auto;max-width:100%;margin:8px 0}
+.cost-member-table{border-collapse:collapse;width:100%;font-size:.75rem;min-width:520px}
+.cost-member-table th,.cost-member-table td{padding:8px 6px;text-align:right;border-bottom:1px solid #dce9e5;white-space:nowrap}
+.cost-member-table th:first-child,.cost-member-table td:first-child{text-align:left}
+.cost-member-table thead th{color:#326156;background:#e3f2ed}
+.cost-member-table tbody tr:nth-child(even){background:#edf6f3}
+.cost-paid{color:#0b705a;font-weight:750}.cost-due{color:#a04438;font-weight:750}
+.project-responsibility-summary .review-note{font-size:.72rem;margin:6px 0 0;line-height:1.4}
+@media(max-width:720px){.cost-rule-member-list{grid-template-columns:minmax(0,1fr)}.project-responsibility-summary{padding:8px}.major-plan-phase-row .phase-cost-details{grid-column:1/-1}}

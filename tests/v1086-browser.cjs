@@ -60,6 +60,7 @@ async function main(){
      if(action==='bootstrap')result=data;
      else if(action==='version')result={version};
      else if(action==='createExpense') {expenseWrites.push(payload);const savedId=expenseWrites.length===1?'SAVED':'SAVED'+expenseWrites.length;data.expenses.push({...expense(savedId,payload.date,Number(payload.amount),payload.reason,payload.entryType==='PREPLANNED'?'PLANNED':'PAID'),...payload,id:savedId,amount:Number(payload.amount)});result={message:'Saved'};}
+     else if(action==='saveMajorPlan'){const plan=data.majorPlans.find(x=>x.id===payload.id);if(!plan)ok=false;else {Object.assign(plan,payload);delete plan.phases;payload.phases.forEach(p=>{const old=data.majorPlanPhases.find(x=>x.id===p.id);if(old)Object.assign(old,p);});result={id:plan.id};}}
      else if(action==='createStickyNote'){data.stickyNotes.push({...payload,id:'NOTICE_SAVED',status:'ACTIVE',createdAt:today+'T09:00:00Z',createdBy:'M1'});result={message:'Saved'};}
      else if(action==='updateStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else Object.assign(n,payload);}
      else if(action==='completeStickyNote'||action==='restoreStickyNote'){const n=data.stickyNotes.find(n=>n.id===payload.id);if(!n)ok=false;else n.status=action==='completeStickyNote'?'COMPLETED':'ACTIVE';}
@@ -220,7 +221,7 @@ async function main(){
   await page.locator('#expenseReason').fill('Manual detail');
   await page.locator('#expenseReasonChips [data-choice="Vegetables"]').click();
   assert.equal(await page.locator('#expenseReason').inputValue(),'Manual detail','Do not overwrite a typed reason');
-  await page.locator('#expenseMemberChips [data-choice="ALL"]').click();
+  assert(!await page.locator('#expenseMember').isVisible(),'No beneficiary selection in family expense mode');
   assert.equal(await page.locator('#expenseMember').inputValue(),'ALL');
   await page.locator('#expenseSendTo').fill('Demo shop');
   await page.locator('#expenseFromAccount').fill('Cash');
@@ -341,12 +342,13 @@ async function main(){
   // Project and regular quick entries use the same single server record and original reporting paths.
   run=await setup({width:390,height:844},permissions,'quick-project','MEMBER',true);({page,context,errors}=run);
   run.data.settings.expenseSettlementEnabled=true;
-  await page.evaluate(()=>{state.data.settings.expenseSettlementEnabled=true;});
+  run.data.majorPlans[0].notes='[MF-COST1] '+JSON.stringify({v:1,p:['SINGLE',['M2']],r:[['i:PH1',['CUSTOM',['M1','M2'],[6000,4000]]]]});
+  await page.evaluate(()=>refreshData());
   await page.locator('#mobileQuickAddButton').click();
   await page.locator('#expenseDialog[open]').waitFor();
   await page.locator('#expensePayerChips [data-choice="M2"]').click();
   assert.equal(await page.locator('#expensePaidByMember').inputValue(),'M2');
-  assert.equal(await page.locator('#expenseMember').inputValue(),'M1','Payer must not replace beneficiary');
+  assert.equal(await page.locator('#expenseMember').inputValue(),'ALL','All new expenses are family expenses');
   assert.equal(await page.locator('#expenseSplitMethod').inputValue(),'PERSONAL');
   assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
   assert(!await page.locator('#expenseMajorPlan').isVisible());
@@ -371,6 +373,8 @@ async function main(){
   assert.deepEqual(await page.locator('#expenseMajorPlanPhase option').evaluateAll(els=>els.map(el=>el.value)),['','PH3']);
   await page.locator('#expenseMajorPlan').selectOption('P1');
   await page.locator('#expenseMajorPlanPhase').selectOption('PH1');
+  assert(await page.locator('#expenseUseRule').isChecked());
+  assert((await page.locator('#expenseCostSummary').innerText()).includes('60%'));
   await page.screenshot({path:path.join(out,'mobile-project-expense.png')});
   const projectDialog=await page.locator('#expenseDialog').boundingBox();
   assert(projectDialog.width<=390&&projectDialog.height<840,'Project expense must fit mobile viewport');
@@ -378,13 +382,14 @@ async function main(){
   await page.waitForFunction(()=>document.getElementById('expenseDialog').open&&!document.getElementById('expenseAmount').value&&!document.getElementById('expenseForm').dataset.saving);
   assert.equal(run.expenseWrites.length,1);
   const first=run.expenseWrites[0];
-  assert.equal(first.paidByMemberId,'M2');assert.equal(first.memberId,'M1');assert.equal(first.splitMethod,'PERSONAL');
+  assert.equal(first.paidByMemberId,'M2');assert.equal(first.memberId,'ALL');assert.equal(first.splitMethod,'CUSTOM');assert.deepEqual(first.shareAmounts,{M1:75.3,M2:50.2});
   assert.equal(first.majorPlanId,'P1');assert.equal(first.majorPlanPhaseId,'PH1');assert.equal(first.entryType,'REGULAR');
   assert.equal(first.date,'2026-12-20');assert.equal(first.fromAccount,'Family bank');
   assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
   assert.equal(await page.locator('#expenseFromAccount').inputValue(),'Family bank');
   assert.equal(await page.locator('#expenseMajorPlan').inputValue(),'P1');
   assert.equal(await page.locator('#expenseMajorPlanPhase').inputValue(),'PH1');
+  assert(await page.locator('#expenseUseRule').isChecked());
   assert.equal(await page.locator('button[data-quick-expense-scope="project"]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#expenseReason').inputValue(),'');
   assert.equal(await page.locator('#expenseSendTo').inputValue(),'');
@@ -407,6 +412,26 @@ async function main(){
   await page.locator('#mobileQuickAddButton').click();
   assert.equal(await page.locator('button[data-quick-expense-scope="regular"]').getAttribute('aria-pressed'),'true');
   await page.locator('#expenseDialog .modal-close').click();
+  // Actual project editing and server round-trip; no updateExpense action or rewrite.
+  run.data.user.role='ADMIN';await page.evaluate(()=>refreshData());
+  await page.locator('#mobileBottomNav [data-view="expenses"]').click();
+  await page.evaluate(()=>editMajorPlan('P1'));
+  await page.locator('#majorPlanDialog[open]').waitFor();
+  const projectMode=page.locator('#majorPlanCostRule .cost-rule-mode');
+  assert.equal(await projectMode.inputValue(),'SINGLE');
+  await projectMode.selectOption('EQUAL');
+  await page.locator('#majorPlanCostRule .cost-select-all').click();
+  await page.locator('#majorPlanName').fill('House construction');
+  await page.locator('#majorPlanStartDate').fill('2026-12-01');
+  await page.locator('#majorPlanTargetDate').fill('2027-12-01');
+  await page.locator('#majorPlanForm button[type="submit"]').click();
+  await page.locator('#majorPlanDialog[open]').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>!state.dataStale&&readProjectCostNotes(majorPlanById('P1').notes).rule[0]==='EQUAL');
+  assert.equal(run.expenseWrites.length,2,'Changing project defaults must not rewrite actual expenses');
+  assert.deepEqual(run.expenseWrites[0].shareAmounts,{M1:75.3,M2:50.2});
+  await page.evaluate(()=>editMajorPlan('P1'));
+  assert.equal(await page.locator('#majorPlanCostRule .cost-rule-mode').inputValue(),'EQUAL');
+  await page.locator('#majorPlanDialog .modal-close').click();
   // Existing advanced project fields still appear in the full form.
   await page.locator('#mobileBottomNav [data-view="expenses"]').click();
   await page.locator('#view-expenses [data-open="expenseDialog"]').first().click();

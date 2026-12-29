@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.1.04";
+const FRONTEND_VERSION = "1.1.05";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -653,6 +653,7 @@ function showApp() {
   resetIdleTimer();
 }
 function showLogin() {
+  closeSidebar();
   stopIdleTimer();
   stopDashboardClock();
   renderNotifications();
@@ -867,8 +868,8 @@ function bindNavigation() {
     });
   });
   all("[data-go]").forEach(function (button) { button.addEventListener("click", function () { goTo(button.dataset.go); }); });
-  $("menuButton").addEventListener("click", function () { $("sidebar").classList.toggle("open"); $("sidebarShade").classList.toggle("show"); });
-  if ($("mobileMoreButton")) $("mobileMoreButton").addEventListener("click", function () { $("sidebar").classList.add("open"); $("sidebarShade").classList.add("show"); });
+  $("menuButton").addEventListener("click", function () { setSidebarOpen(!$("sidebar").classList.contains("open")); });
+  $("mobileMoreButton").addEventListener("click", function () { setSidebarOpen(true); });
   $("sidebarShade").addEventListener("click", closeSidebar);
   $("logoutButton").addEventListener("click", logout);
   $("globalSearchButton").addEventListener("click", function () { openDialog("searchDialog"); setTimeout(function () { $("globalSearch").focus(); }, 50); });
@@ -877,7 +878,16 @@ function bindNavigation() {
   $("calendarToday").addEventListener("click", function () { state.calendarCursor = new Date(new Date().getFullYear(), new Date().getMonth(), 1); renderCalendar(); });
   $("printOdiaFestivalYearbook").addEventListener("click", printOdiaFestivalYearbook);
 }
-function closeSidebar() { $("sidebar").classList.remove("open"); $("sidebarShade").classList.remove("show"); }
+function setSidebarOpen(open) {
+  $("sidebar").classList.toggle("open",open);
+  $("sidebarShade").classList.toggle("show",open);
+  $("menuButton").setAttribute("aria-expanded",String(open));
+  $("mobileMoreButton").setAttribute("aria-expanded",String(open));
+}
+function closeSidebar() { setSidebarOpen(false); }
+function syncMobileDockSelection(view) {
+  $("mobileMoreButton").classList.toggle("section-active",!["home","dates","expenses"].includes(view));
+}
 function goTo(view) {
   if (view === "admin" && !isAdmin()) return;
   if (viewModules[view] && !hasModuleAccess(viewModules[view])) return toast("Your administrator has not enabled this section for your account.", "error");
@@ -891,6 +901,7 @@ function goTo(view) {
     el.classList.toggle("active", active);
     if (active) el.setAttribute("aria-current", "page"); else el.removeAttribute("aria-current");
   });
+  syncMobileDockSelection(view);
   const activeGroupedNav = document.querySelector('.grouped-main-nav .nav-button[data-view="'+CSS.escape(view)+'"]');
   if (activeGroupedNav && activeGroupedNav.closest("details")) activeGroupedNav.closest("details").open = true;
   $("viewTitle").textContent = view === "activities" && state.activitiesJournalPreset === "ACTIVITIES"
@@ -3160,6 +3171,7 @@ function renderAll() {
   $("createMajorPlan").classList.toggle("hidden", !isAdmin());
   if (!isAdmin() && state.view === "admin") goTo("home");
   applyAccessUI();
+  syncMobileDockSelection(state.view);
   populateFilters();
   renderView(state.view);
   renderNotifications();

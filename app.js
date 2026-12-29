@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.1.05";
+const FRONTEND_VERSION = "1.1.06";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -23,6 +23,9 @@ const state = {
   dataStale: false,
   lastDataSync: null,
   view: "home",
+  homeActionKind: "",
+  homeActionFilter: "all",
+  homeActionLimit: 4,
   calendarCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   pendingPhoto: null,
   pendingMemberPhoto: null,
@@ -542,6 +545,7 @@ function startDashboardClock() {
   stopDashboardClock();
   const tick = function () {
     updateDashboardClock();
+    if(state.data&&state.view==="home"&&$("homeActionCentre").dataset.today!==todayIso())renderHomeActionCentre();
     state.clockTimer = setTimeout(tick, 60050 - (Date.now() % 60000));
   };
   tick();
@@ -713,6 +717,7 @@ function clearLocalSession(preservePersistent) {
   state.quickTargetPhase=null;
   state.mobileDeadline = 0;
   stopIdleTimer();
+  clearHomeActionCentre(true);
   state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
   renderFamilyFinancialReport();
   renderNotifications();
@@ -1794,6 +1799,7 @@ function bindFilters() {
   ["familyReportMode","familyReportMonth","familyReportYear"].forEach(id=>$(id).addEventListener("change",renderFamilyFinancialReport));
   $("familyReportPrint").addEventListener("click",printFamilyFinancialReport);
   $("financeOpenPayments").addEventListener("click",()=>openFinancePayments());
+  $("homeActionCentre").addEventListener("click",handleHomeActionClick);
   $("familyReportContent").addEventListener("click",event=>{const button=event.target.closest("[data-finance-payment-filter]");if(button)openFinancePayments(button.dataset.financePaymentFilter);});
   $("majorPlanStatusFilter").addEventListener("input", renderMajorPlans);
   $("recurringStatusFilter").addEventListener("input", renderRecurringExpenses);
@@ -3195,6 +3201,7 @@ function renderView(view) {
 function applyAccessUI() {
   all("[data-module]").forEach(function (el) { el.classList.toggle("hidden", !hasModuleAccess(el.dataset.module)); });
   renderFamilyFinancialReport();
+  renderHomeActionCentre();
   if (viewModules[state.view] && !hasModuleAccess(viewModules[state.view])) goTo("home");
   renderNotifications();
 }
@@ -3314,7 +3321,120 @@ function renderFamilyFinanceOverview() {
   return result.monthExpenses;
 }
 
+// The home queue is derived only from loaded, permitted records. No mutation or inferred bank balance.
+function buildHomeActionQueue(data,access,today,planFor){
+  today=expenseAnalysisDate(today);
+  if(!data||!today)return null;
+  const end=new Date(today+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+7);
+  const through=end.toISOString().slice(0,10),payments=[],work=[];
+  function add(list,row){
+    const date=expenseAnalysisDate(row.date);if(!date||date>through)return;
+    const days=Math.round((Date.parse(date+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000);
+    list.push({...row,date,days,bucket:days<0?"overdue":days===0?"today":"soon"});
+  }
+  if(access.expenses){
+    (data.expenses||[]).forEach(raw=>{
+      if(!raw||!raw.id)return;
+      const e=normalizeExpense(raw);if(e.status!=="PLANNED")return;
+      const amount=familyFinanceCents(e.amount);
+      add(payments,{key:"planned:"+e.id,id:e.id,type:"planned",title:String(e.reason||e.sentTo||"Planned expense"),date:e.date,amount:amount!==null&&amount>0?amount:null,projectId:e.majorPlanId||"",phaseId:e.majorPlanPhaseId||"",record:raw});
+    });
+    (data.recurringExpenses||[]).forEach(r=>{
+      if(!r||!r.id||!recurringIsActive(r))return;
+      const amount=familyFinanceCents(r.estimatedAmount);
+      add(payments,{key:"recurring:"+r.id,id:r.id,type:"recurring",title:String(r.title||"Regular bill"),date:r.nextDueDate,amount:amount!==null&&amount>0?amount:null,projectId:r.majorPlanId||"",phaseId:r.majorPlanPhaseId||"",record:r});
+    });
+  }
+  if(access.targets){
+    (data.targets||[]).forEach(target=>{
+      if(!target||!target.id||String(target.category||"").trim().toLowerCase()==="savings")return;
+      const plan=planFor(target);if(!plan||plan.status==="COMPLETED")return;
+      const phases=Array.isArray(plan.phases)?plan.phases:[];
+      if(!phases.length){
+        add(work,{key:"target:"+target.id,id:target.id,type:"target",title:String(target.title||"Project"),projectTitle:String(target.title||"Project"),date:target.dueDate,progress:null,record:target});
+        return;
+      }
+      // A sub-project is counted once using its earliest unfinished task or its own deadline.
+      phases.forEach((p,index)=>{
+        if(p.status==="COMPLETED")return;
+        const dates=[];
+        const phaseDate=expenseAnalysisDate(p.dueDate);
+        if(phaseDate)dates.push({date:phaseDate,task:""});
+        (p.tasks||[]).forEach(t=>{const date=expenseAnalysisDate(t.dueDate);if(t.status!=="COMPLETED"&&date)dates.push({date,task:t.title||"Work item"});});
+        dates.sort((a,b)=>a.date.localeCompare(b.date));
+        if(!dates.length)return;
+        add(work,{key:"phase:"+target.id+":"+index,id:target.id,type:"phase",phaseIndex:index,title:String(p.title||"Sub-project"),projectTitle:String(target.title||"Project"),task:dates[0].task,date:dates[0].date,progress:Math.max(0,Math.min(99,Math.round(Number(p.progress)||0))),record:target});
+      });
+      // An overdue overall project deadline is useful even when phases lack their own dates.
+      // Do not add it when a work row for this project already represents the deadline queue.
+      if(!work.some(r=>r.id===target.id))add(work,{key:"target:"+target.id,id:target.id,type:"target",title:String(target.title||"Project"),projectTitle:String(target.title||"Project"),date:target.dueDate,progress:null,record:target});
+    });
+  }
+  const sort=(a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title)||a.key.localeCompare(b.key);
+  payments.sort(sort);work.sort(sort);
+  return {today,through,payments,work};
+}
+function homeActionModel(){
+  if(!state.data)return null;
+  return buildHomeActionQueue(state.data,{expenses:hasModuleAccess("EXPENSES"),targets:hasModuleAccess("TARGETS")},todayIso(),targetPlanFor);
+}
+function clearHomeActionCentre(reset){
+  const panel=$("homeActionCentre");if(!panel)return;
+  panel.classList.add("hidden");panel.dataset.today="";
+  ["homeActionTabs","homeActionFilters","homeActionList","homeActionPeriod","homeActionNote","homeActionCount"].forEach(id=>$(id).replaceChildren());
+  $("homeActionMore").classList.add("hidden");
+  if(reset){state.homeActionKind="";state.homeActionFilter="all";state.homeActionLimit=4;}
+}
+function renderHomeActionCentre(){
+  const model=homeActionModel(),panel=$("homeActionCentre");
+  if(!panel)return;
+  const kinds=[];
+  if(state.data&&hasModuleAccess("EXPENSES"))kinds.push(["payments","Payments"]);
+  if(state.data&&hasModuleAccess("TARGETS"))kinds.push(["work","Project work"]);
+  if(!model||!kinds.length){clearHomeActionCentre(true);if(model)panel.dataset.today=model.today;return;}
+  panel.classList.remove("hidden");panel.dataset.today=model.today;
+  panel.classList.toggle("all-clear",model.payments.length+model.work.length===0);
+  if(!kinds.some(k=>k[0]===state.homeActionKind)){state.homeActionKind=kinds[0][0];state.homeActionFilter="all";state.homeActionLimit=4;}
+  const selected=state.homeActionKind,rows=model[selected],past=rows.filter(r=>r.bucket==="overdue").length,today=rows.filter(r=>r.bucket==="today").length,soon=rows.filter(r=>r.bucket==="soon").length;
+  const filter=state.homeActionFilter,visible=rows.filter(r=>filter==="all"||r.bucket===filter),limit=Math.max(4,state.homeActionLimit||4);
+  $("homeActionPeriod").textContent="Overdue and due by "+formatEnglishDate(model.through);
+  const overdueCount=model.payments.filter(r=>r.bucket==="overdue").length+model.work.filter(r=>r.bucket==="overdue").length;
+  $("homeActionCount").textContent=overdueCount?plural(overdueCount,"overdue item","overdue items"):"No overdue items";
+  $("homeActionCount").classList.toggle("is-overdue",overdueCount>0);
+  $("homeActionTabs").innerHTML=kinds.map(([key,label])=>'<button type="button" data-home-kind="'+h(key)+'" aria-pressed="'+(key===selected)+'"><span>'+h(label)+'</span><b>'+model[key].length+'</b></button>').join("");
+  $("homeActionFilters").innerHTML=[["all","All",rows.length],["overdue","Overdue",past],["today","Today",today],["soon","Next 7 days",soon]].map(([key,label,count])=>'<button type="button" class="home-action-filter-'+key+'" data-home-filter="'+key+'" aria-pressed="'+(key===filter)+'"><strong>'+count+'</strong><small>'+label+'</small></button>').join("");
+  $("homeActionList").innerHTML=visible.length?visible.slice(0,limit).map(r=>{
+    const payment=r.type==="planned"||r.type==="recurring",editable=mayDelete(r.record),project=payment&&r.projectId?majorPlanName(r.projectId):"",phase=payment&&r.phaseId?majorPlanPhaseName(r.phaseId):"";
+    const caption=payment?(r.type==="recurring"?"Regular bill · estimate":"Planned payment")+(project?" · "+project+(phase?" / "+phase:""):""):r.type==="phase"?r.projectTitle+(r.task?" · "+r.task:""):"Project deadline";
+    const due=r.days<0?Math.abs(r.days)+"d overdue":r.days===0?"Due today":r.days===1?"Tomorrow":r.days+"d left";
+    const value=payment?(r.amount===null?"Confirm amount":money(r.amount/100)):r.progress===null?"":r.progress+"% done";
+    const action=payment?(editable?'<button type="button" class="home-action-launch" data-home-open="'+h(r.key)+'">Review &amp; pay</button>':'<span class="home-action-readonly">View only</span>'):'<button type="button" class="home-action-launch" data-home-open="'+h(r.key)+'">Review work</button>';
+    return '<article class="home-action-row tone-'+r.bucket+'"><div class="home-action-copy"><strong>'+h(r.title)+'</strong><small>'+h(caption)+'</small><div class="home-action-deadline"><span>'+h(due)+'</span><time datetime="'+h(r.date)+'">'+h(formatEnglishDate(r.date))+'</time></div></div><div class="home-action-side">'+(value?'<strong>'+h(value)+'</strong>':"")+action+'</div></article>';
+  }).join(""):'<p class="home-action-empty">No '+(filter==="all"?"overdue or upcoming ":filter==="overdue"?"overdue ":filter==="today"?"due today ":"upcoming ")+(selected==="payments"?"payments":"work items")+' in the loaded records.</p>';
+  if(panel.classList.contains("all-clear"))$("homeActionList").innerHTML='<p class="home-action-empty">No overdue or upcoming items in the loaded records.</p>';
+  $("homeActionNote").textContent=panel.classList.contains("all-clear")?"Based on the records available to your account.":selected==="payments"?"Planned entries and recurring estimates are separate; nothing is marked paid until you confirm.":"Earliest unfinished work deadline per sub-project."+(!targetPlansSynced()?" Unsynced work plans are device-only.":"");
+  const more=$("homeActionMore");more.classList.toggle("hidden",visible.length<=4);more.setAttribute("aria-expanded",String(limit>4));more.textContent=limit>4?"Show fewer":"Show "+(visible.length-4)+" more";
+}
+function handleHomeActionClick(event){
+  if(!state.data)return;
+  const tab=event.target.closest("[data-home-kind]"),filter=event.target.closest("[data-home-filter]"),open=event.target.closest("[data-home-open]");
+  if(tab){state.homeActionKind=tab.dataset.homeKind;state.homeActionFilter="all";state.homeActionLimit=4;renderHomeActionCentre();return;}
+  if(filter){state.homeActionFilter=filter.dataset.homeFilter;state.homeActionLimit=4;renderHomeActionCentre();return;}
+  if(event.target.closest("#homeActionMore")){const model=homeActionModel();if(!model)return;state.homeActionLimit=state.homeActionLimit>4?4:model[state.homeActionKind].length;renderHomeActionCentre();return;}
+  if(!open)return;
+  const model=homeActionModel();if(!model)return;
+  const row=model.payments.concat(model.work).find(r=>r.key===open.dataset.homeOpen);
+  if(!row){renderHomeActionCentre();return toast("This item has changed. Review the refreshed list.","error");}
+  if(row.type==="planned"||row.type==="recurring"){
+    if(!hasModuleAccess("EXPENSES")||!mayDelete(row.record))return;
+    if(row.type==="planned")openPlannedPayment(row.id);else openRecurringPayment(row.id);
+  }else if(hasModuleAccess("TARGETS")){
+    openProjectReview(row.id);if(row.type==="phase")showProjectReviewTab("work");
+  }
+}
+
 function renderHome() {
+  renderHomeActionCentre();
   const monthExpenses=renderFamilyFinanceOverview();
   renderFamilyFinancialReport();
   const upcoming = upcomingDates(30);

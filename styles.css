@@ -2953,3 +2953,5 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .cost-paid{color:#0b705a;font-weight:750}.cost-due{color:#a04438;font-weight:750}
 .project-responsibility-summary .review-note{font-size:.72rem;margin:6px 0 0;line-height:1.4}
 @media(max-width:720px){.cost-rule-member-list{grid-template-columns:minmax(0,1fr)}.project-responsibility-summary{padding:8px}.major-plan-phase-row .phase-cost-details{grid-column:1/-1}}
+
+.project-cost-transfers{background:#eaf5f1;border-radius:9px;padding:8px;margin:7px 0;color:#1e6256;font-size:.76rem}.project-cost-transfers>strong{display:block;margin-bottom:4px}.project-cost-transfers>div{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #d0e5dd}.project-cost-transfers>div:last-child{border-bottom:0}

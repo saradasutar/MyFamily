@@ -34,6 +34,7 @@ assert.deepEqual(plain(ctx.resolveProjectCostRule({...plan,notes},phase,[phase],
 const paid=[{status:'PAID',amount:100,paidByMemberId:'M1',splitMethod:'PERSONAL'},{status:'PAID',amount:300,paidByMemberId:'M2',splitMethod:'CUSTOM',sharedWithIds:'M1,M2',shareAmounts:{M1:180,M2:120}},{status:'PLANNED',amount:900,paidByMemberId:'M3',splitMethod:'PERSONAL'}];
 const model=plain(ctx.projectResponsibilityModel(plan,[phase],paid,members,400));
 assert.deepEqual(model.rows,[{id:'M1',budget:30000,paid:10000,cost:28000},{id:'M2',budget:30000,paid:30000,cost:12000},{id:'M3',budget:40000,paid:0,cost:0}]);
+assert.deepEqual(plain(ctx.projectResponsibilityTransfers(model)),[{from:'M1',to:'M2',cents:18000}]);
 assert.equal(model.partial,false);
 assert.equal(model.unassignedBudget,0);
 assert(ctx.projectResponsibilityModel(plan,[phase],paid,members,900).partial);

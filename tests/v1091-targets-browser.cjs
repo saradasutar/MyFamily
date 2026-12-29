@@ -88,6 +88,26 @@ async function main(){
  try{
   let run=await setup({width:390,height:844},permissions,'target-local','ADMIN'),{page,context,errors}=run;
   await page.evaluate(()=>goTo("targets"));
+  await page.locator('#targetGrid .portfolio-card').first().waitFor();
+  assert.equal(await page.locator('#targetGrid .portfolio-card').count(),2);
+  const compact=page.locator('[data-target-id="T2"]');
+  assert((await compact.innerText()).includes("500%"));
+  assert((await compact.innerText()).includes("₹2,50,000.00"));
+  assert((await compact.innerText()).includes("Work done"));
+  assert((await compact.innerText()).includes("0%"));
+  assert.equal(await compact.locator('.portfolio-spend').count(),0);
+  assert.equal(await page.locator('#targetWorkFilter').isVisible(),false);
+  assert.equal(await page.locator('#targetViewCount').innerText(),"2 of 2 targets");
+  await checkWidth(page,"Mobile portfolio");
+  await page.locator('#targetGrid').screenshot({path:path.join(out,"mobile-portfolio.png")});
+  await page.locator('#targetStatusFilter').selectOption("funded");
+  assert.equal(await page.locator('#targetGrid .portfolio-card').count(),1);
+  await page.locator('#targetStatusFilter').selectOption("");
+  await compact.locator('[data-action="project-review"]').click();
+  assert.equal(await page.locator('#projectReviewTitle').innerText(),"Village home completion");
+  await page.locator('#projectReviewDialog [data-close]').first().click();
+  await compact.locator('[data-action="open-target-card"]').click();
+  assert.equal(await page.locator("[data-target-mode=cards]").getAttribute("aria-pressed"),"true");
   await page.locator('#targetGrid .target-card').first().waitFor();
   const card=page.locator('[data-target-id="T2"]');
   assert((await card.innerText()).includes("500%"));
@@ -124,6 +144,7 @@ async function main(){
   await page.reload();
   await page.locator('#appShell:not(.hidden)').waitFor();
   await page.evaluate(()=>goTo("targets"));
+  await page.locator("[data-target-mode=cards]").click();
   assert((await card.innerText()).includes("1 of 5 phases complete"));
   await page.locator('#targetStatusFilter').selectOption("funded");
   assert.equal(await page.locator('#targetGrid .target-card').count(),1);
@@ -143,6 +164,7 @@ async function main(){
   await context.close();
   run=await setup({width:1280,height:900},permissions,'target-synced','ADMIN',false,true);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
+  await page.locator("[data-target-mode=cards]").click();
   await page.locator('[data-target-id="T2"] [data-action="edit-target"]').click();
   assert(await page.locator('#targetTitle').isEnabled());
   await page.locator('#targetTitle').fill("Village renovation");
@@ -182,11 +204,16 @@ async function main(){
   run=await setup({width:390,height:844},permissions,'target-member','MEMBER',false,true);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
   assert.equal(await page.locator('[data-target-id="T2"] [data-action="edit-target"]').count(),0);
+  assert.equal(await page.locator('[data-target-id="T2"] [data-action="project-review"]').count(),1);
+  assert.equal(await page.locator('[data-target-id="T1"] [data-action="edit-target"]').count(),1);
+  await page.locator("[data-target-mode=cards]").click();
+  assert.equal(await page.locator('[data-target-id="T2"] [data-action="edit-target"]').count(),0);
   assert.equal(await page.locator('[data-target-id="T1"] [data-action="edit-target"]').count(),1);
   assert.deepEqual(errors,[]);
   await context.close();
   run=await setup({width:390,height:844},permissions,'work','ADMIN',true,true);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
+  await page.locator("[data-target-mode=cards]").click();
   const work=page.locator('[data-target-id="T2"]');
   await work.locator('[data-action="record-work"]').click();
   assert.equal(await page.locator('.phase-spent').inputValue(),"250000");
@@ -251,6 +278,7 @@ async function main(){
   assert.equal(await page.locator('#expenseScopeFilter').inputValue(),"PROJECT");
   assert(await page.locator('#expensePhaseFilter').isVisible());
   await page.evaluate(()=>goTo("targets"));
+  await page.locator("[data-target-mode=cards]").click();
   await page.locator('[data-target-id="T1"] [data-action="edit-target"]').click();
   await page.locator('#targetProjectSelect').selectOption("P1");
   await page.locator('#targetJumpPhases').click();
@@ -267,6 +295,7 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},permissions,'subproject','ADMIN',true,true,6);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
+  await page.locator("[data-target-mode=cards]").click();
   const goal=page.locator('[data-target-id="T2"]');
   await goal.locator('[data-action="correct-target-amount"]').click();
   assert.equal(await page.locator('#targetCorrectionAmount').inputValue(),"250000");
@@ -362,6 +391,7 @@ async function main(){
   // New allocation editor: no mutation to the expense register or contributions.
   run=await setup({width:390,height:844},permissions,'earlier-spending','ADMIN',true,true,7);({page,context,errors}=run);
   await page.evaluate(()=>goTo("targets"));
+  await page.locator("[data-target-mode=cards]").click();
   const allocationGoal=page.locator('[data-target-id="T2"]');
   await allocationGoal.locator('[data-action="allocate-earlier"]').click();
   assert((await page.locator('#earlierSpendRecorded').innerText()).includes("₹2,50,000.00"));
@@ -430,6 +460,42 @@ async function main(){
   assert(await page.locator('#expenseDialog').isVisible());
   assert.equal(await page.locator('#expenseMarkPaidId').inputValue(),"REVIEW_DUE");
   await page.locator('#expenseDialog [data-close]').first().click();
+  assert.deepEqual(errors,[]);await context.close();
+  run=await setup({width:1280,height:900},permissions,'portfolio-linked','ADMIN',true,true,7);({page,context,errors}=run);
+  run.data.targets[1].targetAmount=400000;
+  run.data.targets[1].dueDate="2026-12-20";
+  run.data.targets[1].planJson=JSON.stringify({version:6,status:"IN_PROGRESS",projectId:"P1",historicalSpent:200000,phases:[
+    {title:"Roof",status:"COMPLETED",budget:160000,details:"Spent from contributions: 160000.00",progress:100},
+    {title:"Paint",status:"IN_PROGRESS",budget:50000,progress:20,dueDate:"2026-12-19",details:"Spent from contributions: 40000.00"}]});
+  run.data.expenses.push({...expense("PORTPAID",today,1234,"Materials"),majorPlanId:"P1"},{...expense("PORTPLAN",today,567,"Paint","PLANNED"),majorPlanId:"P1"});
+  run.data.targets.push({id:"SAVINGS",title:"Family reserve",category:"Savings",targetAmount:100000,currentAmount:60000,ownerId:"ALL",createdBy:"M1"});
+  await page.evaluate(()=>refreshData());
+  await page.evaluate(()=>goTo("targets"));
+  const portfolioLinked=page.locator('[data-target-id="T2"]');
+  assert((await portfolioLinked.innerText()).includes("62.5%"));
+  assert((await portfolioLinked.innerText()).includes("60%"));
+  assert((await portfolioLinked.innerText()).includes("₹2,00,000.00"));
+  assert((await portfolioLinked.innerText()).includes("₹1,234.00"));
+  assert((await portfolioLinked.innerText()).includes("₹567.00"));
+  assert((await portfolioLinked.innerText()).includes("1d overdue"));
+  assert.equal(await page.locator('[data-target-id="SAVINGS"] .portfolio-work').count(),0);
+  await portfolioLinked.locator('[data-action="correct-target-amount"]').click();
+  assert.equal(await page.locator('#targetCorrectionAmount').inputValue(),"250000");
+  await page.locator('#targetCorrectionDialog [data-close]').first().click();
+  await checkWidth(page,"Desktop portfolio");
+  await page.locator('#view-targets').screenshot({path:path.join(out,"desktop-portfolio.png")});
+  await page.setViewportSize({width:360,height:800});
+  await checkWidth(page,"Small mobile portfolio");
+  await page.locator('#targetGrid').screenshot({path:path.join(out,"mobile-portfolio-linked.png")});
+  // Revoking module access must remove any previously rendered private portfolio.
+  await page.evaluate(()=>{state.data.user.role="MEMBER";state.data.user.permissions=["TARGETS"];renderTargets()});
+  assert((await portfolioLinked.innerText()).includes("Linked register unavailable"));
+  assert(!(await portfolioLinked.innerText()).includes("₹1,234.00"));
+  assert.equal(await portfolioLinked.locator('[data-action="edit-target"]').count(),0);
+  await page.evaluate(()=>{state.data.user.permissions=[];applyAccessUI()});
+  assert.equal(await page.locator('#targetGrid').innerText(),"");
+  assert.equal(await page.locator('#targetSummary').innerText(),"");
+  assert(!run.requests.includes("adjustTargetAmount"));
   assert.deepEqual(errors,[]);await context.close();
   console.log("PASS mobile and desktop targets, actual overfunding, remaining balance, local plan persistence, phase validation and ordering, filters, contribution preservation, synchronized edit and creator permissions");
  }finally{await browser.close();}

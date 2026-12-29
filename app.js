@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.1.06";
+const FRONTEND_VERSION = "1.1.07";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -26,6 +26,7 @@ const state = {
   homeActionKind: "",
   homeActionFilter: "all",
   homeActionLimit: 4,
+  targetViewMode: "portfolio",
   calendarCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   pendingPhoto: null,
   pendingMemberPhoto: null,
@@ -718,6 +719,7 @@ function clearLocalSession(preservePersistent) {
   state.mobileDeadline = 0;
   stopIdleTimer();
   clearHomeActionCentre(true);
+  clearTargetPortfolio(true);
   state.token = ""; state.data = null; state.dataStale = false; state.lastDataSync = null;
   renderFamilyFinancialReport();
   renderNotifications();
@@ -1687,6 +1689,7 @@ function bindForms() {
   $("targetForm").addEventListener("submit", saveTarget);
   ["targetStatusFilter","targetSort","targetWorkFilter"].forEach(function(id){$(id).addEventListener("change",renderTargets);});
   $("targetSearch").addEventListener("input",renderTargets);
+  all("[data-target-mode]").forEach(button=>button.addEventListener("click",()=>setTargetViewMode(button.dataset.targetMode)));
   $("phaseQuickForm").addEventListener("submit",saveQuickPhase);
   $("projectReviewDialog").addEventListener("click",handleProjectReviewAction);
   $("projectReviewTabs").addEventListener("click",event=>{const b=event.target.closest("[data-review-tab]");if(b)showProjectReviewTab(b.dataset.reviewTab);});
@@ -1895,7 +1898,7 @@ function bindActions() {
     if (action === "goal-project-paid") openGoalProjectExpense(id,button.dataset.phase||"");
     if (action === "goal-project-planned") {if(hasModuleAccess("EXPENSES"))openMajorPlanExpense(id,true,button.dataset.phase||"");}
     if (action === "goal-project-ledger") openProjectLedger(id);
-    if (action === "open-project-goal") {goTo("targets");requestAnimationFrame(()=>{const card=$("targetGrid").querySelector('[data-target-id="'+CSS.escape(id)+'"]');if(card)card.scrollIntoView({block:"start"});else editTarget(id,true);});}
+    if (action === "open-project-goal" || action === "open-target-card") openFullTargetCard(id);
     if (action === "add-major-plan-expense") openMajorPlanExpense(id, false, button.dataset.phase || "");
     if (action === "add-major-plan-preplanned") openMajorPlanExpense(id, true);
     if (action === "edit-major-plan") { if($("projectReviewDialog").open)$("projectReviewDialog").close();editMajorPlan(id); }
@@ -3202,6 +3205,7 @@ function applyAccessUI() {
   all("[data-module]").forEach(function (el) { el.classList.toggle("hidden", !hasModuleAccess(el.dataset.module)); });
   renderFamilyFinancialReport();
   renderHomeActionCentre();
+  if(!hasModuleAccess("TARGETS"))clearTargetPortfolio(true);
   if (viewModules[state.view] && !hasModuleAccess(viewModules[state.view])) goTo("home");
   renderNotifications();
 }
@@ -4567,8 +4571,65 @@ function printProjectReview(id){
   win.document.close();try{win.opener=null;}catch(error){}
 }
 
+// Compact view: recorded funding, confirmed/allocated earlier spending and ledger
+// payments are separate concepts. Never infer a hidden expense-register amount.
+function targetPortfolioMetrics(item,plan,today,ledger){
+  const funding=targetFunding(item),work=targetPhaseMetrics(plan,item.targetAmount);
+  const saving=String(item.category||"").trim().toLowerCase()==="savings";
+  const earlier=saving?null:earlierSpendingMetrics(item,plan);
+  const late=plan.status!=="COMPLETED"&&plan.phases.some(p=>phaseIsOverdue(p,today));
+  const due=targetDueInfo(item.dueDate,today,plan.status==="COMPLETED");
+  return {saving,funding,work,earlier,due,late,ledger:!saving&&ledger?{paid:ledger.paid,planned:ledger.planned}:null,linkedUnavailable:!saving&&!!plan.projectId&&!ledger};
+}
+function clearTargetPortfolio(reset){
+  if(!$("targetGrid"))return;
+  ["targetGrid","targetSummary","targetViewCount","targetSyncNote"].forEach(id=>$(id).replaceChildren());
+  $("targetGrid").classList.remove("target-portfolio-grid");
+  if(reset){
+    state.targetViewMode="portfolio";
+    ["targetSearch","targetStatusFilter","targetWorkFilter"].forEach(id=>$(id).value="");
+    $("targetSort").value="due";
+  }
+}
+function setTargetViewMode(mode){
+  if(!state.data||!hasModuleAccess("TARGETS"))return;
+  state.targetViewMode=mode==="cards"?"cards":"portfolio";
+  if(state.targetViewMode==="portfolio")$("targetWorkFilter").value="";
+  renderTargets();
+}
+function openFullTargetCard(id){
+  if(!state.data||!hasModuleAccess("TARGETS")||!(state.data.targets||[]).some(t=>t.id===id))return;
+  state.targetViewMode="cards";
+  ["targetSearch","targetStatusFilter","targetWorkFilter"].forEach(key=>$(key).value="");
+  goTo("targets");
+  requestAnimationFrame(()=>{
+    const card=Array.from($("targetGrid").children).find(el=>el.dataset.targetId===id);
+    if(card){card.setAttribute("tabindex","-1");card.focus({preventScroll:true});card.scrollIntoView({block:"start",behavior:"auto"});}
+  });
+}
+function renderTargetPortfolioCard(entry,today){
+  const x=entry.item,p=entry.plan,project=linkedProjectFor(p),ledger=project?projectRegisterTotals(project.id):null,m=targetPortfolioMetrics(x,p,today,ledger);
+  const f=m.funding,w=m.work,e=m.earlier,edit=mayDelete(x),tone=p.status==="COMPLETED"?"green":p.status==="IN_PROGRESS"?"teal":"purple";
+  const due=m.due,late=m.late&&due.tone!=="red";
+  const status=m.saving?(f.funded?"Funded":"Funding"):p.status==="PLANNED"?"Planned":targetPlanLabel(p.status);
+  const statusTone=m.saving?(f.funded?"green":"purple"):tone;
+  const bar=(label,value,klass)=>'<div class="portfolio-track '+klass+'" role="progressbar" aria-label="'+h(label)+'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+value+'"><i style="width:'+value+'%"></i></div>';
+  const work=m.saving?"":'<div class="portfolio-metric portfolio-work"><div class="portfolio-metric-head"><small>Work done</small><strong>'+w.progress+'%</strong></div>'+bar("Actual work completion",w.progress,"portfolio-work-track")+'<small>'+h(w.count?w.done+" of "+w.count+" sub-projects complete":p.status==="COMPLETED"?"Marked complete":"No sub-projects yet")+'</small></div>';
+  const earlier=e&&e.earlier>0?'<span><small>'+h(p.version>=6?"Earlier paid":"Earlier allocated")+'</small><b>'+h(money(e.earlier))+'</b></span>':"";
+  const registered=m.ledger?'<span><small>Register paid</small><b>'+h(money(m.ledger.paid))+'</b></span><span><small>Register planned</small><b>'+h(money(m.ledger.planned))+'</b></span>':"";
+  const action=(name,label,klass="")=>'<button type="button" class="portfolio-action '+klass+'" data-action="'+name+'" data-id="'+h(x.id)+'">'+h(label)+'</button>';
+  return '<article class="portfolio-card" data-target-id="'+h(x.id)+'"><div class="portfolio-card-head"><div><small>'+h((x.category||"Family goal")+" · "+memberName(x.ownerId))+'</small><h3>'+h(x.title)+'</h3></div><span class="target-chip target-tone-'+statusTone+'">'+h(status)+'</span></div>'+
+    '<div class="portfolio-due"><span>'+h(x.dueDate?"Due "+formatEnglishDate(x.dueDate):"No deadline")+'</span><span class="target-chip target-tone-'+due.tone+'">'+h(due.label)+'</span>'+(late?'<span class="target-chip target-tone-red">Work overdue</span>':"")+'</div>'+
+    '<div class="portfolio-metrics'+(m.saving?' portfolio-savings':'')+'"><div class="portfolio-metric portfolio-funding"><div class="portfolio-metric-head"><small>Recorded funding</small><strong>'+h(f.percent+"%")+'</strong></div><b class="portfolio-amount">'+h(money(f.saved))+'</b><small>of '+h(money(f.target))+'</small>'+bar("Recorded funding",f.bar,"portfolio-funding-track")+'<small class="portfolio-funding-note">'+h(f.surplus?money(f.surplus)+" surplus":f.funded?"Funding reached":money(f.remaining)+" needed")+'</small></div>'+work+'</div>'+
+    (earlier||registered?'<div class="portfolio-spend">'+earlier+registered+'</div>':"")+
+    (m.linkedUnavailable?'<small class="portfolio-no-ledger">Linked register unavailable</small>':"")+
+    '<div class="portfolio-actions">'+action(m.saving?"open-target-card":"project-review",m.saving?"Open card":"Project details","portfolio-primary")+
+      (edit?action("edit-target","Edit"):"")+(edit&&targetSubprojectsSupported()?action("correct-target-amount","Edit amount"):"")+
+      (!m.saving?action("open-target-card","Full card"):"")+'</div></article>';
+}
 function renderTargets(){
-  const items=hasModuleAccess("TARGETS")?state.data.targets:[],today=todayIso(),totals=targetSummaryTotals(items);
+  if(!state.data||!hasModuleAccess("TARGETS")){clearTargetPortfolio(true);return;}
+  const items=state.data.targets||[],today=todayIso(),totals=targetSummaryTotals(items);
   const entries=items.map(function(item){const funding=targetFunding(item),plan=targetPlanFor(item),done=plan.phases.filter(function(p){return p.status==="COMPLETED";}).length;return {item,funding,plan,done,due:targetDueInfo(item.dueDate,today,plan.status==="COMPLETED")};});
   const completed=entries.filter(function(e){return e.plan.status==="COMPLETED";}).length;
   $("targetSummary").innerHTML=items.length?[
@@ -4578,7 +4639,12 @@ function renderTargets(){
   const query=normalize($("targetSearch").value),filter=$("targetStatusFilter").value,sort=$("targetSort").value,workFilter=$("targetWorkFilter").value;
   const visible=entries.filter(function(e){const x=e.item;return (!query||normalize([x.title,x.category,memberName(x.ownerId),x.notes].join(" ")).includes(query))&&(!filter||(filter==="funding"&&!e.funding.funded)||(filter==="funded"&&e.funding.funded)||(filter==="planned"&&e.plan.status==="PLANNED")||(filter==="progress"&&e.plan.status==="IN_PROGRESS")||(filter==="completed"&&e.plan.status==="COMPLETED")||(filter==="overdue"&&(e.due.days!==null&&e.due.days<0&&e.plan.status!=="COMPLETED"||e.plan.phases.some(p=>phaseIsOverdue(p,today)))));});
   visible.sort(function(a,b){if(sort==="newest")return String(b.item.createdAt||"").localeCompare(String(a.item.createdAt||""));if(sort==="remaining")return b.funding.remaining-a.funding.remaining;return String(a.item.dueDate||"9999").localeCompare(String(b.item.dueDate||"9999"));});
-  $("targetGrid").innerHTML=visible.map(function(e){
+  const compact=state.targetViewMode!=="cards";
+  $("targetViewCount").textContent=visible.length+" of "+items.length+" targets";
+  all("[data-target-mode]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.targetMode===(compact?"portfolio":"cards"))));
+  $("targetWorkFilterLabel").classList.toggle("hidden",compact);
+  $("targetGrid").classList.toggle("target-portfolio-grid",compact);
+  $("targetGrid").innerHTML=compact?visible.map(e=>renderTargetPortfolioCard(e,today)).join(""):visible.map(function(e){
     const x=e.item,f=e.funding,p=e.plan,phaseMetrics=targetPhaseMetrics(p,x.targetAmount),phaseCount=phaseMetrics.count,phasePct=phaseMetrics.progress;
     const spent=allocatedSpend(p.phases),project=linkedProjectFor(p); const financialLabel=f.surplus>0?"Overfunded":f.funded?"Funded":f.saved>0?"Funding":"Not funded";
     const phaseRows=p.phases.map(function(phase,i){

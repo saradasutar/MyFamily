@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const store=()=>{const m=new Map();return {getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}};
+const localStorage=store(),sessionStorage=store(),now=100000000,ctx=vm.createContext({localStorage,sessionStorage,Date:{now:()=>now},PERSISTENT_SESSION_KEY:'persist',SESSION_TOKEN_KEY:'old',SESSION_ACTIVITY_KEY:'activity',DEFAULT_IDLE_TIMEOUT_MINUTES:1440,state:{token:'T',sessionSource:'',sessionLastActivity:0},endSession:()=>{ctx.expired=true},clearLocalSession:()=>{ctx.cleared=true},showLogin:()=>{}});
+vm.runInContext(app.slice(app.indexOf('function parseSessionRecord('),app.indexOf('function idleTimeoutLabel(')),ctx);
+assert.equal(ctx.readInitialSession().token,'');
+localStorage.setItem('old','unsafe');assert.equal(ctx.readInitialSession().token,'');
+assert(ctx.persistSessionActivity(now,true));assert.equal(ctx.readInitialSession().token,'T');assert.equal(ctx.readInitialSession().lastActivity,now);
+ctx.Date.now=()=>now+86399999;assert.equal(ctx.checkMobileExpiry(),false);
+ctx.Date.now=()=>now+86400000;assert.equal(ctx.checkMobileExpiry(),true);assert(ctx.expired);
+ctx.Date.now=()=>now+1000;localStorage.removeItem('persist');assert.equal(ctx.checkMobileExpiry(),true);assert(ctx.cleared);assert.equal(ctx.persistSessionActivity(now+1000,false),false,'Logged-out session must never be recreated by another tab');
+assert.equal(ctx.readInitialSession().token,'');
+sessionStorage.setItem('old','LEGACY');sessionStorage.setItem('activity',String(now));assert.equal(ctx.readInitialSession().source,'legacy');
+const c=vm.createContext({$:id=>({value:id==='expensePaidByMember'?'M2':'PERSONAL'}),expenseSharingEnabled:()=>false});vm.runInContext(app.slice(app.indexOf('function expenseSharingPayload('),app.indexOf('function populateSubcategoryOptions(')),c);
+assert.deepEqual(JSON.parse(JSON.stringify(c.expenseSharingPayload())),{paidByMemberId:'M2',sharedWithIds:'',splitMethod:'PERSONAL',shareAmounts:''});
+console.log('PASS persisted session, old token rejection, 24-hour boundary, no session resurrection, and independent payer without split');

@@ -51,7 +51,7 @@ async function main(){
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
    await page.clock.setFixedTime(new Date('2026-12-21T06:30:00Z'));
-   await context.addInitScript(o=>{if(location.origin===o)sessionStorage.setItem('familyDashboardToken','DEMO_FIXTURE_TOKEN');},origin);
+   await context.addInitScript(o=>{if(location.origin===o&&!location.search.includes('resume=1')){sessionStorage.setItem('familyDashboardToken','DEMO_FIXTURE_TOKEN');sessionStorage.setItem('familyDashboardLastActivity',String(Date.parse('2026-12-21T06:30:00Z')));}},origin);
    // Deny all external network except the simulated Apps Script form response.
    await context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url());

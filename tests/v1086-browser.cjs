@@ -47,7 +47,7 @@ async function main(){
    const page=await context.newPage();
    page.on('pageerror',err=>errors.push(err.message));
    await page.clock.setFixedTime(new Date('2026-12-21T06:30:00Z'));
-   await context.addInitScript(o=>{if(location.origin===o)sessionStorage.setItem('familyDashboardToken','DEMO_FIXTURE_TOKEN');},origin);
+   await context.addInitScript(o=>{if(location.origin===o&&!location.search.includes('resume=1')){sessionStorage.setItem('familyDashboardToken','DEMO_FIXTURE_TOKEN');sessionStorage.setItem('familyDashboardLastActivity',String(Date.parse('2026-12-21T06:30:00Z')));}},origin);
    // Deny all external network except the simulated Apps Script form response.
    await context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url());
@@ -203,7 +203,10 @@ async function main(){
   assert.equal(await page.locator('#expenseDate').inputValue(),'2026-12-20');
   await page.locator('[data-expense-date-offset="0"]').click();
   assert.equal(await page.locator('#expenseDate').inputValue(),today);
-  assert(!await page.locator('#expenseQuickPayer').isVisible(),'No payer shortcuts when sharing disabled');
+  assert(await page.locator('#expenseQuickPayer').isVisible(),'Payer must remain visible when sharing is disabled');
+  assert(!await page.locator('#expenseSharingShortcut').isVisible(),'Sharing shortcut remains disabled');
+  await page.locator('#expensePayerChips [data-choice="M2"]').click();
+  assert.equal(await page.locator('#expensePaidByMember').inputValue(),'M2');
   await page.locator('#expenseCalculatorToggle').click();
   await page.locator('#expenseCalculation').fill('50+25.50');
   await page.locator('#expenseCalculatorApply').click();
@@ -229,6 +232,7 @@ async function main(){
   await page.locator('#expenseSaveAnother').click();
   await page.waitForFunction(()=>document.getElementById('expenseDialog').open&&!document.getElementById('expenseAmount').value&&!document.getElementById('expenseForm').dataset.saving);
   assert.equal(run.requests.filter(action=>action==='createExpense').length,1);
+  assert.equal(run.expenseWrites[0].paidByMemberId,'M2');assert.equal(run.expenseWrites[0].memberId,'ALL');assert.equal(run.expenseWrites[0].splitMethod,'PERSONAL');
   assert.equal(await page.locator('#expenseFromAccount').inputValue(),'Cash');
   await page.locator('#expenseDialog .modal-close').click();
   // Remove the synthetic extra record so previous report fixture assertions remain exact.
@@ -414,6 +418,29 @@ async function main(){
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('PASS regular/project selection, active project and phase filtering, missing project validation, exact saved links, repeat-entry context, no double counting and full-form compatibility');
+  run=await setup({width:390,height:844},permissions,'persistent-session');({page,context,errors}=run);
+  const registered=await page.evaluate(()=>JSON.parse(localStorage.getItem('myfamilySessionV2')));
+  assert.equal(registered.token,'DEMO_FIXTURE_TOKEN');assert.equal(registered.lastActivity,Date.parse('2026-12-21T06:30:00Z'));
+  await page.close();
+  page=await context.newPage();await page.clock.setFixedTime(new Date(registered.lastActivity+6*60*60*1000));
+  await page.goto(origin+'/MyFamily/?resume=1');await page.locator('#appShell:not(.hidden)').waitFor();
+  assert.equal(run.requests.filter(x=>x==='login').length,0);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('myfamilySessionV2')).lastActivity),registered.lastActivity);
+  await page.close();
+  page=await context.newPage();await page.clock.setFixedTime(new Date(registered.lastActivity+24*60*60*1000));
+  const before=run.requests.filter(x=>x==='bootstrap').length;
+  await page.goto(origin+'/MyFamily/?resume=1');await page.locator('#loginScreen:not(.hidden)').waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('myfamilySessionV2')),null);
+  assert.equal(run.requests.filter(x=>x==='bootstrap').length,before,'Expired session must not bootstrap');
+  assert.deepEqual(errors,[]);await context.close();
+  run=await setup({width:390,height:844},permissions,'manual-logout');({page,context,errors}=run);
+  const second=await context.newPage();await second.clock.setFixedTime(new Date('2026-12-21T06:31:00Z'));
+  await second.goto(origin+'/MyFamily/?resume=1');await second.locator('#appShell:not(.hidden)').waitFor();
+  await page.evaluate(()=>logout());
+  await second.locator('#loginScreen:not(.hidden)').waitFor();
+  assert.equal(await second.evaluate(()=>localStorage.getItem('myfamilySessionV2')),null);
+  await context.close();
+  console.log('PASS persisted browser session, reopen after 6 hours, exact 24-hour expiry before server request, and manual logout across tabs');
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

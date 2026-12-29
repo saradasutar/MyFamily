@@ -2893,3 +2893,17 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 #expenseForm.quick-expense-mode .expense-save-primary{background:#08766b;color:white;border-color:#06675e}
 @media(max-width:720px){#expenseDialog:has(.quick-expense-mode){max-height:calc(100dvh - 14px);width:100%;overflow:auto}}
 @media(max-width:350px){.expense-calculator-toggle{font-size:.69rem;padding:7px}.category-choices button{min-width:68px}.quick-choice-strip button{font-size:.71rem}}
+
+/* v1.1.02 — payer and beneficiary are different, always visible */
+#expenseForm.quick-expense-mode .quick-expense-choice-row{gap:7px}
+#expenseForm.quick-expense-mode .quick-payer-section{border:1px solid #c8e4de;background:#f4faf8;border-radius:12px;padding:7px 8px 3px;min-width:0}
+#expenseForm.quick-expense-mode .quick-payer-section .quick-choice-label{color:#0c675c}
+#expenseForm.quick-expense-mode .quick-member-field .quick-choice-label{color:#63518f}
+#expenseForm.quick-expense-mode #expenseMemberChips button[aria-pressed=true]{background:#6952a8;border-color:#5c4797}
+#expenseForm.quick-expense-mode #expenseMemberChips button[aria-pressed=true] .quick-member-initial{color:#6952a8}
+#expenseForm.quick-expense-mode .quick-member-field .quick-choice-label select{background:#f9f7fc;border-color:#ded5ef;color:#5d4b86}
+#expenseForm.quick-expense-mode #expenseSharingShortcut{background:none;border:0;color:#27756a;font-size:.72rem;font-weight:750;padding:2px 4px 4px;text-align:left}
+.expense-party-pair{display:grid;gap:2px;min-width:0}
+.expense-party-pair>small{color:#6b7280;font-size:.68rem}
+.expense-party-pair>strong{color:#187166;font-size:.8rem;overflow-wrap:anywhere}
+.session-login-note{display:block;margin-top:-3px;font-size:.72rem;line-height:1.4;color:var(--muted)}

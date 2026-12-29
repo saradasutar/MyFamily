@@ -3072,3 +3072,172 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
  .expense-compact-record>summary{grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.55fr) 10px;gap:6px}
  .expense-compact-date strong{font-size:.77rem}
 }
+
+/* v1.1.05 — compact, colour-coded mobile dock, with an obvious quick-add action. */
+@media (max-width:720px) {
+  #mobileBottomNav {
+    --dock-height:72px;
+    min-height:var(--dock-height);
+    grid-template-columns:none;
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(0,1fr);
+    align-items:center;
+    gap:5px;
+    padding:6px max(7px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));
+    background:rgba(255,255,255,.97);
+    border-top:1px solid #e3e2e8;
+    box-shadow:0 -5px 23px #26243c13;
+    backdrop-filter:blur(12px);
+    -webkit-backdrop-filter:blur(12px);
+  }
+  #mobileBottomNav > button {
+    grid-column:auto;
+    grid-row:1;
+    min-width:0;
+    position:relative;
+    -webkit-tap-highlight-color:transparent;
+    touch-action:manipulation;
+  }
+  #mobileBottomNav .mobile-nav-button {
+    --dock-tone:#20695b;
+    --dock-bg:#eaf7ef;
+    --dock-selected:#d9f1e5;
+    width:100%;
+    min-height:57px;
+    height:57px;
+    justify-content:center;
+    gap:4px;
+    padding:6px 1px 5px;
+    color:var(--dock-tone);
+    background:var(--dock-bg);
+    border:1px solid transparent;
+    border-radius:15px;
+    box-shadow:none;
+    transform:none;
+    transition:background .15s ease,border-color .15s ease,box-shadow .15s ease;
+  }
+  #mobileBottomNav [data-view="dates"] {
+    --dock-tone:#265984;--dock-bg:#eaf1fd;--dock-selected:#d8e8fc;
+  }
+  #mobileBottomNav [data-view="expenses"] {
+    --dock-tone:#09675f;--dock-bg:#e8f5f3;--dock-selected:#cfebe7;
+  }
+  #mobileBottomNav #mobileMoreButton {
+    --dock-tone:#674aa1;--dock-bg:#f1edfc;--dock-selected:#e4dcf8;
+  }
+  #mobileBottomNav .mobile-nav-button:is(.active,.section-active,[aria-expanded="true"]) {
+    color:var(--dock-tone);
+    background:var(--dock-selected);
+    border-color:color-mix(in srgb,var(--dock-tone) 24%,transparent);
+    box-shadow:inset 0 0 0 1px #ffffff60;
+  }
+  #mobileBottomNav .mobile-nav-button:is(.active,.section-active,[aria-expanded="true"])::after {
+    content:"";
+    display:block;
+    position:absolute;
+    top:3px;
+    left:50%;
+    right:auto;
+    bottom:auto;
+    width:19px;
+    height:3px;
+    transform:translateX(-50%);
+    background:var(--dock-tone);
+    border-radius:5px;
+    box-shadow:none;
+  }
+  #mobileBottomNav .mobile-nav-button small {
+    font-size:clamp(.60rem,2.75vw,.75rem);
+    font-weight:800;
+    line-height:1.12;
+    white-space:nowrap;
+    letter-spacing:-.015em;
+    color:inherit;
+  }
+  #mobileBottomNav .mobile-dock-icon {
+    position:relative;
+    display:block;
+    flex:0 0 23px;
+    width:23px;
+    height:23px;
+    color:inherit;
+    line-height:1;
+    box-sizing:border-box;
+  }
+  #mobileBottomNav .mobile-dock-icon::before,#mobileBottomNav .mobile-dock-icon::after {
+    position:absolute;content:"";box-sizing:border-box;display:block;
+  }
+  #mobileBottomNav .dock-home::before {
+    width:15px;height:15px;left:4px;top:2px;
+    border-top:2px solid currentColor;border-left:2px solid currentColor;
+    border-radius:2px 0 0 0;transform:rotate(45deg);
+  }
+  #mobileBottomNav .dock-home::after {
+    left:3px;right:3px;top:10px;bottom:1px;
+    border:2px solid currentColor;border-top:0;border-radius:0 0 2px 2px;
+  }
+  #mobileBottomNav .dock-home i {
+    position:absolute;bottom:1px;left:9px;width:5px;height:9px;
+    border:2px solid currentColor;border-bottom:0;border-radius:1px 1px 0 0;
+  }
+  #mobileBottomNav .dock-calendar {
+    border:2px solid currentColor;border-radius:5px;height:19px;width:21px;flex-basis:23px;margin-top:2px;
+  }
+  #mobileBottomNav .dock-calendar::before {
+    left:3px;top:-5px;height:6px;width:2px;border-radius:1px;
+    background:currentColor;box-shadow:9px 0 currentColor;
+  }
+  #mobileBottomNav .dock-calendar::after {
+    top:5px;left:0;right:0;border-top:2px solid currentColor;
+  }
+  #mobileBottomNav .dock-wallet {
+    width:25px;height:23px;display:grid;place-items:center;
+    font-size:1.2rem;font-weight:900;letter-spacing:-.05em;
+  }
+  #mobileBottomNav .dock-more::before {
+    top:9px;left:2px;width:4px;height:4px;border-radius:50%;
+    background:currentColor;box-shadow:8px 0 currentColor,16px 0 currentColor;
+  }
+  #mobileBottomNav #mobileQuickAddButton {
+    grid-column:auto;
+    align-self:center;
+    width:min(100%,58px);
+    height:58px;
+    min-height:52px;
+    margin:0;
+    border:2px solid #fff;
+    border-radius:18px;
+    background:linear-gradient(145deg,#ff8953 0%,#e94b63 75%,#cf3964 100%);
+    color:white;
+    box-shadow:0 4px 11px #c5455b45,inset 0 1px 2px #ffffff48;
+    transition:box-shadow .15s ease,filter .15s ease;
+  }
+  #mobileBottomNav #mobileQuickAddButton .dock-plus {
+    width:29px;height:29px;flex:none;
+  }
+  #mobileBottomNav .dock-plus::before {
+    width:27px;height:3px;left:1px;top:13px;border-radius:3px;background:currentColor;
+  }
+  #mobileBottomNav .dock-plus::after {
+    width:3px;height:27px;top:1px;left:13px;border-radius:3px;background:currentColor;
+  }
+  #mobileBottomNav .mobile-nav-button:active { background:var(--dock-selected); }
+  #mobileBottomNav #mobileQuickAddButton:active { filter:brightness(.91); }
+  #mobileBottomNav > button:focus-visible { outline:2px solid #473b84;outline-offset:1px; }
+  #mobileBottomNav #mobileQuickAddButton.quick-add-unavailable { display:none!important; }
+  /* Override the old fixed-column placement even when access makes a shortcut unavailable. */
+  #mobileBottomNav [data-view="home"],#mobileBottomNav [data-view="dates"],#mobileBottomNav [data-view="expenses"],#mobileBottomNav #mobileMoreButton {grid-column:auto;}
+  .main-panel {padding-bottom:calc(82px + env(safe-area-inset-bottom));}
+  .toast-region {bottom:calc(82px + env(safe-area-inset-bottom));}
+}
+@media(max-width:360px){
+  #mobileBottomNav {gap:3px;padding-left:max(4px,env(safe-area-inset-left));padding-right:max(4px,env(safe-area-inset-right));}
+  #mobileBottomNav .mobile-nav-button {border-radius:12px;}
+  #mobileBottomNav .mobile-nav-button small {font-size:clamp(.56rem,2.8vw,.66rem);}
+  #mobileBottomNav #mobileQuickAddButton {border-radius:15px;width:min(100%,54px);height:54px;}
+}
+@media (max-width:720px) and (forced-colors:active){
+  #mobileBottomNav .mobile-nav-button {border:1px solid ButtonText;}
+  #mobileBottomNav .mobile-nav-button:is(.active,.section-active,[aria-expanded="true"]) {border:2px solid Highlight;}
+  #mobileBottomNav #mobileQuickAddButton {border:2px solid ButtonText;color:ButtonText;}
+}

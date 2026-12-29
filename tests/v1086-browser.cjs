@@ -35,6 +35,17 @@ async function checkWidth(page,label){
  if(sizes.document>sizes.viewport+2)await page.screenshot({path:path.join(out,label.toLowerCase().replace(/[^a-z]+/g,'-')+'-overflow.png'),fullPage:true});
  assert(sizes.document<=sizes.viewport+2,label+': document overflows viewport '+JSON.stringify(sizes));
 }
+async function checkMobileDock(page,expected){
+ const dock=await page.locator('#mobileBottomNav').evaluate(nav=>{
+   const visible=[...nav.querySelectorAll('button')].filter(b=>getComputedStyle(b).display!=='none'&&getComputedStyle(b).visibility!=='hidden');
+   const rect=nav.getBoundingClientRect();
+   return {width:innerWidth,height:innerHeight,rect:{left:rect.left,right:rect.right,bottom:rect.bottom,height:rect.height},buttons:visible.map(b=>{const r=b.getBoundingClientRect(),t=b.querySelector('small');return {label:t.textContent,left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,textFits:b.id==='mobileQuickAddButton'||t.scrollWidth<=t.clientWidth+1};})};
+ });
+ assert.deepEqual(dock.buttons.map(b=>b.label),expected);
+ assert(dock.rect.left>=-1&&dock.rect.right<=dock.width+1&&Math.abs(dock.rect.bottom-dock.height)<=1,JSON.stringify(dock));
+ for(const b of dock.buttons)assert(b.width>=44&&b.height>=44&&b.left>=0&&b.right<=dock.width+1&&b.top>=dock.height-dock.rect.height-1&&b.bottom<=dock.height+1&&b.textFits,JSON.stringify(dock));
+ for(let i=1;i<dock.buttons.length;i++)assert(dock.buttons[i].left>=dock.buttons[i-1].right-1,JSON.stringify(dock));
+}
 async function main(){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const origin='http://127.0.0.1:'+server.address().port;
@@ -79,6 +90,7 @@ async function main(){
  try {
   let run=await setup({width:1440,height:900},permissions,'desktop'),{page,context,requests,errors}=run;
   await page.locator('#familyNoticeboard:not(.hidden)').waitFor();
+  assert(!await page.locator('#mobileBottomNav').isVisible(),'No dock on desktop');
   assert.equal(await page.locator('#stickyLauncher,#stickyBoard,#stickyNoteDialog,#stickyPinnedLayer').count(),0);
   assert.equal(await page.locator('#noticeList .notice-line').count(),4);
   assert((await page.locator('#noticeList .notice-pink').innerText()).includes('First line\nSecond line'));
@@ -192,6 +204,26 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},permissions,'mobile');({page,context,errors}=run);
   await checkWidth(page,'Mobile home');
+  for(const width of [320,360,390,430,720]){
+    await page.setViewportSize({width,height:844});
+    await checkMobileDock(page,['Home','Reminders','Add','Expenses','More']);
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.locator('#mobileBottomNav [data-view=home]').getAttribute('aria-current'),'page');
+  await page.locator('#mobileBottomNav [data-view=dates]').click();
+  assert.equal(await page.locator('#mobileBottomNav [data-view=dates]').getAttribute('aria-current'),'page');
+  await page.locator('#mobileBottomNav [data-view=expenses]').click();
+  assert.equal(await page.locator('#mobileBottomNav [data-view=expenses]').getAttribute('aria-current'),'page');
+  await page.locator('#mobileBottomNav').screenshot({path:path.join(out,'mobile-bottom-dock.png')});
+  await page.evaluate(()=>goTo('targets'));
+  assert(await page.locator('#mobileMoreButton.section-active').count()===1);
+  await page.locator('#mobileMoreButton').click();
+  assert.equal(await page.locator('#mobileMoreButton').getAttribute('aria-expanded'),'true');
+  await page.locator('#sidebar [data-view=home]').click();
+  assert.equal(await page.locator('#mobileMoreButton').getAttribute('aria-expanded'),'false');
+  assert.equal(await page.locator('#mobileMoreButton.section-active').count(),0);
+  console.log('PASS dock: 320–720px, touch targets, active sections, More drawer and desktop visibility');
+
   // Default + bypasses the menu and opens a compact paid expense form.
   assert.equal(await page.locator('#mobileQuickAddButton').getAttribute('aria-label'),'Add expense');
   await page.locator('#mobileQuickAddButton').click();
@@ -274,6 +306,7 @@ async function main(){
   console.log('PASS mobile responsive layout, compact expansion and card mode');
   await context.close();
   run=await setup({width:390,height:844},['EXPENSES'],'limited');({page,context,errors}=run);
+  await checkMobileDock(page,['Home','Add','Expenses','More']);
   assert(!await page.locator('#familyNoticeboard').isVisible());
   assert.equal(await page.locator('#noticeList').textContent(),'');
   assert(!await page.locator('#financeNetCard').isVisible());
@@ -290,7 +323,8 @@ async function main(){
   await page.evaluate(()=>{document.getElementById('globalSearch').value='Private income';renderGlobalSearch();});
   assert(!(await page.locator('#globalSearchResults').textContent()).includes('Private income demo'));
   assert.deepEqual(errors,[]);
-  await page.evaluate(()=>{clearLocalSession();});
+  await page.evaluate(()=>{clearLocalSession();showLogin();});
+  assert(!await page.locator('#mobileBottomNav').isVisible(),'Dock must be absent before sign-in and after sign-out');
   assert.equal(await page.locator('#familyReportContent').textContent(),'');
   assert.equal(await page.locator('#noticeList').textContent(),'');
   console.log('PASS limited member home, report, search and logout retain privacy');
@@ -337,6 +371,7 @@ async function main(){
   assert.deepEqual(noShortcut.actions,[],JSON.stringify(noShortcut));
   assert(noShortcut.disabled,JSON.stringify(noShortcut));
   await page.locator('#mobileQuickAddButton').waitFor({state:'hidden',timeout:5000});
+  await checkMobileDock(page,['Home','More']);
   // Re-enter authorized admin settings, restore default.
   await page.evaluate(()=>{state.data.user.role='ADMIN';renderAll();goTo('admin');});
   await page.locator('#quickAddReset').click();

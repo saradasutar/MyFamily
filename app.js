@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.1.03";
+const FRONTEND_VERSION = "1.1.04";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -14,7 +14,7 @@ const ALLOWED_IDLE_TIMEOUT_MINUTES = [1440];
 const KEEP_ALIVE_INTERVAL_MS = 2 * 60 * 1000;
 const EXPENSE_COLUMN_WIDTHS_KEY = "familyDashboardExpenseColumnWidthsV5";
 const LAST_EXPENSE_ACCOUNT_KEY = "familyDashboardLastExpenseAccount";
-const EXPENSE_DETAIL_FILTER_IDS = ["expenseStatusFilter","expenseMemberFilter","expensePayerFilter","expenseCategoryFilter","expenseSubcategoryFilter","expenseMajorPlanFilter","expenseSendToFilter","expenseAccountFilter","expenseSearch"];
+const EXPENSE_DETAIL_FILTER_IDS = ["expenseStatusFilter","expenseMemberFilter","expensePayerFilter","expenseCategoryFilter","expenseSubcategoryFilter","expenseMajorPlanFilter","expenseScopeFilter","expensePhaseFilter","expenseCostFilter","expenseSendToFilter","expenseAccountFilter","expenseSearch"];
 const state = {
   token: INITIAL_SESSION.token,
   sessionSource: INITIAL_SESSION.source,
@@ -881,6 +881,7 @@ function closeSidebar() { $("sidebar").classList.remove("open"); $("sidebarShade
 function goTo(view) {
   if (view === "admin" && !isAdmin()) return;
   if (viewModules[view] && !hasModuleAccess(viewModules[view])) return toast("Your administrator has not enabled this section for your account.", "error");
+  if(view==="expenses")setExpenseWorkspace("records");
   state.view = view;
   all(".view").forEach(function (el) { const active = el.id === "view-" + view; el.classList.toggle("active", active); el.setAttribute("aria-hidden", active ? "false" : "true"); });
   all(".nav-button").forEach(function (el) {
@@ -1759,8 +1760,16 @@ function bindForms() {
 
 function bindFilters() {
   const expenseSearchRender = debounce(renderExpenses, 120), recurringSearchRender=debounce(renderRecurringExpenses,120), incomeSearchRender = debounce(renderIncome, 120), dateSearchRender = debounce(renderDates, 120), photoSearchRender = debounce(renderPhotos, 120), experienceSearchRender = debounce(renderExperiences, 120), diarySearchRender = debounce(renderDiary, 120), familySearchRender = debounce(renderFamilyTree, 120), globalSearchRender = debounce(renderGlobalSearch, 120), odiaFestivalSearchRender=debounce(renderOdiaFestivalYearbook,120);
-  ["expenseMonth", "expenseStatusFilter", "expenseMemberFilter", "expensePayerFilter", "expenseCategoryFilter", "expenseSubcategoryFilter", "expenseMajorPlanFilter", "expenseSendToFilter", "expenseAccountFilter"].forEach(function (id) { $(id).addEventListener("input", renderExpenses); });
+  ["expenseMonth", "expenseStatusFilter", "expenseMemberFilter", "expensePayerFilter", "expenseCategoryFilter", "expenseSubcategoryFilter", "expenseSendToFilter", "expenseAccountFilter"].forEach(function (id) { $(id).addEventListener("input", renderExpenses); });
   $("expenseSearch").addEventListener("input", expenseSearchRender);
+  all("[data-expense-workspace-tab]").forEach(button=>button.addEventListener("click",()=>setExpenseWorkspace(button.dataset.expenseWorkspaceTab)));
+  all("[data-expense-scope]").forEach(button=>button.addEventListener("click",()=>setExpenseScope(button.dataset.expenseScope)));
+  $("expenseMajorPlanFilter").addEventListener("change",()=>{if($("expenseMajorPlanFilter").value)$("expenseScopeFilter").value="PROJECT";syncExpensePhaseFilter("expenseMajorPlanFilter","expensePhaseFilter");renderExpenses();});
+  ["expensePhaseFilter","expenseCostFilter"].forEach(id=>$(id).addEventListener("change",renderExpenses));
+  $("expenseAdvancedToggle").addEventListener("click",()=>{const b=$("expenseAdvancedToggle"),expanded=b.getAttribute("aria-expanded")==="true";b.setAttribute("aria-expanded",String(!expanded));b.textContent=expanded?"More filters":"Fewer filters";$("expenseFilterPanel").classList.toggle("advanced-open",!expanded);});
+  $("expenseActiveFilters").addEventListener("click",event=>{const b=event.target.closest("[data-clear-expense-filter]");if(!b)return;const key=b.dataset.clearExpenseFilter;if(key==="expenseMonth"){setExpensePeriod(currentMonth());return;}if(!EXPENSE_DETAIL_FILTER_IDS.includes(key))return;$(key).value="";if(key==="expenseScopeFilter"||key==="expenseMajorPlanFilter"){ $("expenseMajorPlanFilter").value="";$("expensePhaseFilter").value="";}renderExpenses();});
+  $("expensePrintMajorPlan").addEventListener("change",()=>{if($("expensePrintMajorPlan").value)$("expensePrintScope").value="PROJECT";syncExpensePhaseFilter("expensePrintMajorPlan","expensePrintPhase");});
+  $("expensePrintScope").addEventListener("change",()=>{if($("expensePrintScope").value!=="PROJECT"){$("expensePrintMajorPlan").value="";$("expensePrintPhase").value="";}syncExpensePhaseFilter("expensePrintMajorPlan","expensePrintPhase");});
   $("expenseSort").addEventListener("change", renderExpenses);
   $("expenseThisMonth").addEventListener("click", function(){setExpensePeriod(currentMonth());});
   $("expenseAllDates").addEventListener("click", function(){setExpensePeriod("");});
@@ -2451,7 +2460,7 @@ function prepareExpensePrintDialog() {
     const parts = month.split("-").map(Number);
     const lastDay = new Date(parts[0], parts[1], 0).getDate();
     $("expensePrintFrom").value = month + "-01";
-    $("expensePrintTo").value = month === currentMonth() ? todayIso() : month + "-" + String(lastDay).padStart(2, "0");
+    $("expensePrintTo").value = month + "-" + String(lastDay).padStart(2, "0");
   } else if (state.data.expenses.length) {
     const dates = state.data.expenses.map(function (item) { return String(item.date).slice(0,10); }).filter(Boolean).sort();
     $("expensePrintFrom").value = dates[0] || currentMonth() + "-01";
@@ -2475,6 +2484,10 @@ function prepareExpensePrintDialog() {
   $("expensePrintCategory").value = $("expenseCategoryFilter").value || "";
   $("expensePrintSubcategory").value = $("expenseSubcategoryFilter").value || "";
   $("expensePrintMajorPlan").value = $("expenseMajorPlanFilter").value || "";
+  $("expensePrintScope").value=$("expenseScopeFilter").value;
+  syncExpensePhaseFilter("expensePrintMajorPlan","expensePrintPhase");
+  $("expensePrintPhase").value=$("expensePhaseFilter").value;
+  fillExpenseCostFilter($("expensePrintCost"));$("expensePrintCost").value=$("expenseCostFilter").value;
   $("expensePrintSendTo").value = $("expenseSendToFilter").value || "";
   $("expensePrintAccount").value = $("expenseAccountFilter").value || "";
   $("expensePrintSearch").value = $("expenseSearch").value || "";
@@ -2486,13 +2499,14 @@ function printExpenseRange(event) { event.preventDefault(); openExpenseRangeOutp
 function openExpenseRangeOutput(autoPrint) {
   const from = $("expensePrintFrom").value, to = $("expensePrintTo").value;
   const status = $("expensePrintStatus").value, member=$("expensePrintMember").value, payer=$("expensePrintPayer").value, category = $("expensePrintCategory").value, subcategory = $("expensePrintSubcategory").value, majorPlanId=$("expensePrintMajorPlan").value;
+  const scope=$("expensePrintScope").value,phase=$("expensePrintPhase").value,cost=$("expensePrintCost").value;
   const recipient = $("expensePrintSendTo").value, account = $("expensePrintAccount").value, query = normalize($("expensePrintSearch").value);
   const density = ["comfortable","compact","minimum"].indexOf($("expensePrintDensity").value) >= 0 ? $("expensePrintDensity").value : "comfortable";
   if (!from || !to) return toast("Choose both From date and To date.", "error");
   if (from > to) return toast("From date cannot be later than To date.", "error");
   const items = state.data.expenses.map(normalizeExpense).filter(function (item) {
     const date = String(item.date || "").slice(0,10);
-    return date >= from && date <= to && (!status || item.status === status) && (!member || expenseMemberId(item)===member) && (!payer || item.paidByMemberId===payer) && (!category || item.category === category) && (!subcategory || item.subcategory === subcategory) && (!majorPlanId || item.majorPlanId===majorPlanId) && (!recipient || item.sentTo === recipient) && (!account || item.fromAccount === account) && (!query || normalize([item.status,memberName(expenseMemberId(item)),expensePayerName(item),item.category,item.subcategory,majorPlanName(item.majorPlanId),majorPlanPhaseName(item.majorPlanPhaseId),item.sentTo,item.fromAccount,item.reason,item.date].join(" ")).includes(query));
+    return date >= from && date <= to && (!status || item.status === status) && (!member || expenseMemberId(item)===member) && (!payer || item.paidByMemberId===payer) && (!category || item.category === category) && (!subcategory || item.subcategory === subcategory) && (!majorPlanId || item.majorPlanId===majorPlanId) && (!recipient || item.sentTo === recipient) && (!account || item.fromAccount === account) && expenseScopeMatches(item,scope,phase,cost) && expenseSearchMatches(item,query);
   }).sort(function (a,b) { return String(a.date).localeCompare(String(b.date)); });
   if (!items.length) return toast("No expenditure was found in the selected period.", "error");
 
@@ -2500,7 +2514,7 @@ function openExpenseRangeOutput(autoPrint) {
   const plannedTotal = items.filter(function(item){return item.status==="PLANNED";}).reduce(function (sum,item) { return sum + Number(item.amount || 0); }, 0);
   const reportMemberSummary=expensePayerAnalyticsRows(items).map(function(row){return '<span><b>'+h(row.name)+'</b><small>Paid '+h(money(row.paid))+(row.planned?' · Planned '+h(money(row.planned)):'')+'</small></span>';}).join("");
   const familyName = (state.data.settings && state.data.settings.familyName) || "Our Family Hub";
-  const appliedFilters = [status ? "Status: " + (status==="PLANNED"?"Preplanned":"Paid") : "", member ? "Historical beneficiary: "+memberName(member):"", payer ? "Paid by: "+memberName(payer):"", category ? "Category: " + category : "", subcategory ? "Subcategory: " + subcategory : "", majorPlanId ? "Major plan: "+majorPlanName(majorPlanId):"", recipient ? "Send to: " + recipient : "", account ? "From account: " + account : "", query ? "Search: " + $("expensePrintSearch").value.trim() : ""].filter(Boolean);
+  const appliedFilters = [status ? "Status: " + (status==="PLANNED"?"Preplanned":"Paid") : "", member ? "Historical beneficiary: "+memberName(member):"", payer ? "Paid by: "+memberName(payer):"", category ? "Category: " + category : "", subcategory ? "Subcategory: " + subcategory : "", majorPlanId ? "Project: "+majorPlanName(majorPlanId):"", scope ? "Type: "+(scope==="PROJECT"?"Projects":"Everyday"):"", phase ? "Sub-project: "+(phase==="__NONE__"?"Unassigned":majorPlanPhaseName(phase)):"", cost ? "Cost borne by: "+(cost==="__REVIEW__"?"Needs allocation review":memberName(cost)):"", recipient ? "Send to: " + recipient : "", account ? "From account: " + account : "", query ? "Search: " + $("expensePrintSearch").value.trim() : ""].filter(Boolean);
   const filterLine = appliedFilters.length ? '<p class="filters">'+h(appliedFilters.join(" · "))+'</p>' : "";
   const densityOptions = '<option value="density-comfortable"'+(density==="comfortable"?' selected':'')+'>Comfortable</option><option value="density-compact"'+(density==="compact"?' selected':'')+'>Compact</option><option value="density-minimum"'+(density==="minimum"?' selected':'')+'>Minimum width</option>';
   const reportResizeScript = "<script>(function(){var table=document.getElementById('expenseReportTable'),cols=Array.from(table.querySelectorAll('col')),drag=null,presets={comfortable:[45,120,110,100,145,135,135,165,140,140,165,300],compact:[38,100,92,85,120,115,115,140,115,115,145,250],minimum:[32,82,78,72,98,95,95,115,95,95,120,205]};function applyWidths(widths){var total=0;cols.forEach(function(col,i){var width=Math.max(32,Math.min(620,Number(widths[i])||100));col.style.width=width+'px';total+=width;});table.style.width=total+'px';}window.setReportDensity=function(value){var name=String(value).replace('density-','');document.body.className='density-'+name;applyWidths(presets[name]||presets.comfortable);};document.addEventListener('pointerdown',function(event){var handle=event.target.closest('.report-resizer');if(!handle)return;event.preventDefault();var index=Number(handle.dataset.col);drag={index:index,startX:event.clientX,startWidth:parseFloat(cols[index].style.width)||100,handle:handle};handle.classList.add('dragging');});document.addEventListener('pointermove',function(event){if(!drag)return;event.preventDefault();var widths=cols.map(function(col){return parseFloat(col.style.width)||100;});widths[drag.index]=drag.startWidth+event.clientX-drag.startX;applyWidths(widths);});document.addEventListener('pointerup',function(){if(!drag)return;drag.handle.classList.remove('dragging');drag=null;});window.setReportDensity('density-"+density+"');})();<\/script>";
@@ -2987,9 +3001,9 @@ function openGoalProjectExpense(id,phaseId){
 function openProjectLedger(id){
   if(!hasModuleAccess("EXPENSES")||!majorPlanById(id))return;
   EXPENSE_DETAIL_FILTER_IDS.forEach(key=>$(key).value="");
-  $("expenseMonth").value="";$("expenseMajorPlanFilter").value=id;
+  $("expenseMonth").value="";$("expenseMajorPlanFilter").value=id;$("expenseScopeFilter").value="PROJECT";
   goTo("expenses");
-  requestAnimationFrame(()=>$("expenseTotals").scrollIntoView({block:"start",behavior:"smooth"}));
+  requestAnimationFrame(()=>$("expenseFilterPanel").scrollIntoView({block:"start",behavior:"smooth"}));
 }
 async function createTargetProject(id){
   if(!isAdmin()||!targetProjectLinksSupported()||!hasModuleAccess("EXPENSES"))return;
@@ -3177,6 +3191,7 @@ function populateFilters() {
   fillExpenseMemberFilter($("expenseMemberFilter"));
   fillMemberFilter($("expensePayerFilter"));
   $("expensePayerFilter").options[0].textContent="Any payer";
+  fillExpenseCostFilter($("expenseCostFilter"));
   const recipients = Array.from(new Set(state.data.expenses.map(function (x) { return normalizeExpense(x).sentTo; }).filter(Boolean))).sort();
   const accounts = Array.from(new Set(state.data.expenses.map(function (x) { return normalizeExpense(x).fromAccount; }).filter(Boolean))).sort();
   const categories = Array.from(new Set(activeExpenseCategories().map(function (category) { return category.name; }).concat(state.data.expenses.map(function (x) { return normalizeExpense(x).category; })).filter(Boolean)));
@@ -3185,6 +3200,7 @@ function populateFilters() {
   const incomeCats = Array.from(new Set(state.data.income.map(function (x) { return x.category; }))).sort();
   fillOptions($("expenseSendToFilter"), recipients, "All recipients"); fillOptions($("expenseAccountFilter"), accounts, "All accounts"); fillOptions($("expenseCategoryFilter"), categories, "All categories"); fillOptions($("expenseSubcategoryFilter"), subcategories, "All subcategories"); fillOptions($("incomeCategoryFilter"), incomeCats, "All categories");
   const currentPlanFilter=$("expenseMajorPlanFilter").value; $("expenseMajorPlanFilter").innerHTML='<option value="">All major plans</option>'+(state.data.majorPlans||[]).map(function(plan){return '<option value="'+h(plan.id)+'">'+h(plan.name)+(String(plan.status||"ACTIVE").toUpperCase()==="ARCHIVED"?' · Archived':'')+'</option>';}).join(""); if(majorPlanById(currentPlanFilter))$("expenseMajorPlanFilter").value=currentPlanFilter;
+  syncExpensePhaseFilter("expenseMajorPlanFilter","expensePhaseFilter");
   fillExpenseCategorySelect($("expenseCategory"), $("expenseCategory").value); fillExpenseCategorySelect($("recurringExpenseCategory"), $("recurringExpenseCategory").value);
   fillMajorPlanLinkSelects($("expenseMajorPlan"),$("expenseMajorPlanPhase"),$("expenseMajorPlan").value,$("expenseMajorPlanPhase").value,false); fillMajorPlanLinkSelects($("recurringExpenseMajorPlan"),$("recurringExpenseMajorPlanPhase"),$("recurringExpenseMajorPlan").value,$("recurringExpenseMajorPlanPhase").value,false);
   fillMemberSelect($("incomeReceivedBy"), $("incomeReceivedBy").value || state.data.user.id); fillMemberSelect($("targetOwner"), $("targetOwner").value || state.data.user.id, true); fillMemberSelect($("expenseMember"), $("expenseMember").value || "ALL", true); fillMemberSelect($("recurringExpenseMember"), $("recurringExpenseMember").value || "ALL", true);
@@ -3403,6 +3419,7 @@ function renderFamilyFinancialReport() {
 function openFinancePayments(filter="") {
   if(!state.data||!hasModuleAccess("EXPENSES"))return;
   goTo("expenses");
+  setExpenseWorkspace("regular");
   $("recurringStatusFilter").value=filter;
   $("recurringSearch").value="";
   const panel=document.querySelector(".recurring-panel"),button=panel&&panel.querySelector(".section-collapse-button");
@@ -3568,6 +3585,10 @@ function sortExpenseRecords(items, mode) {
   const dateKey = function(item){const date=String(item.date||"").slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(date)?date:"";};
   const createdKey = function(item){const timestamp=String(item.createdAt||"").trim();if(!timestamp)return null;const parsed=Date.parse(timestamp);return Number.isFinite(parsed)?parsed:null;};
   return items.map(function(item,index){return {item:item,index:index,date:dateKey(item),created:createdKey(item)};}).sort(function(a,b){
+    if(mode==="AMOUNT_DESC"||mode==="AMOUNT_ASC"){
+      const difference=Number(b.item.amount||0)-Number(a.item.amount||0);
+      if(difference)return mode==="AMOUNT_ASC"?-difference:difference;
+    }
     if(mode==="CREATED_DESC"){
       if(a.created!==null&&b.created!==null&&a.created!==b.created)return b.created-a.created;
       if((a.created===null)!==(b.created===null))return a.created===null?1:-1;
@@ -3585,8 +3606,60 @@ function setExpenseMobileMode(mode) {
   state.expenseMobileMode=mode==="cards"?"cards":"compact";
   if(state.data)renderExpenseMobileRecords(filteredExpenses());
 }
-function scrollToExpenseRecords() { $("expenseResultBar").scrollIntoView({behavior:"smooth",block:"start"}); }
-function filteredExpenses() { const month=$("expenseMonth").value,status=$("expenseStatusFilter").value,member=$("expenseMemberFilter").value,payer=$("expensePayerFilter").value,category=$("expenseCategoryFilter").value,subcategory=$("expenseSubcategoryFilter").value,majorPlanId=$("expenseMajorPlanFilter").value,recipient=$("expenseSendToFilter").value,account=$("expenseAccountFilter").value,q=normalize($("expenseSearch").value); const matches=state.data.expenses.map(normalizeExpense).filter(function(x){return (!month||String(x.date).slice(0,7)===month)&&(!status||x.status===status)&&(!member||expenseMemberId(x)===member)&&(!payer||x.paidByMemberId===payer)&&(!category||x.category===category)&&(!subcategory||x.subcategory===subcategory)&&(!majorPlanId||x.majorPlanId===majorPlanId)&&(!recipient||x.sentTo===recipient)&&(!account||x.fromAccount===account)&&(!q||normalize([x.status,memberName(expenseMemberId(x)),expensePayerName(x),x.category,x.subcategory,majorPlanName(x.majorPlanId),majorPlanPhaseName(x.majorPlanPhaseId),x.sentTo,x.fromAccount,x.reason,x.date].join(" ")).includes(q));}); return sortExpenseRecords(matches,$("expenseSort").value); }
+function setExpenseWorkspace(mode) {
+  if(!["records","overview","projects","regular"].includes(mode))mode="records";
+  $("view-expenses").dataset.expenseWorkspace=mode;
+  all("[data-expense-workspace-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.expenseWorkspaceTab===mode)));
+  if(mode==="projects"||mode==="regular"){
+    const panel=document.querySelector(mode==="projects"?".major-plans-panel":".recurring-panel");
+    const button=panel&&panel.querySelector(".section-collapse-button");
+    if(button&&panel.classList.contains("section-collapsed"))toggleExpenseSection(button);
+  }
+  const more=document.querySelector(".expense-other-actions");if(more)more.open=false;
+}
+function scrollToExpenseRecords() { setExpenseWorkspace("records");$("expenseResultBar").scrollIntoView({behavior:"smooth",block:"start"}); }
+function setExpenseScope(scope) {
+  $("expenseScopeFilter").value=scope;
+  if(scope!=="PROJECT"){$("expenseMajorPlanFilter").value="";$("expensePhaseFilter").value="";}
+  renderExpenses();
+}
+function fillExpenseCostFilter(select) {
+  const old=select.value;
+  select.innerHTML='<option value="">Anyone</option><option value="__REVIEW__">Needs allocation review</option>'+ (state.data.members||[]).map(m=>'<option value="'+h(m.id)+'">'+h(m.name)+'</option>').join("");
+  if([...select.options].some(o=>o.value===old))select.value=old;
+}
+function syncExpensePhaseFilter(planKey,phaseKey) {
+  const plan=$(planKey).value,select=$(phaseKey),old=select.value;
+  const phases=(state.data.majorPlanPhases||[]).filter(p=>p.majorPlanId===plan);
+  select.innerHTML='<option value="">All sub-projects</option>'+(plan?'<option value="__NONE__">Unassigned to sub-project</option>'+phases.map(p=>'<option value="'+h(p.id)+'">'+h(p.name)+(p.active===false?" · Archived":"")+'</option>').join(""):"");
+  select.disabled=!plan;
+  if(plan&&[...select.options].some(o=>o.value===old))select.value=old;
+}
+function expenseScopeMatches(item,scope,phase,cost) {
+  if(scope==="REGULAR"&&item.majorPlanId||scope==="PROJECT"&&!item.majorPlanId)return false;
+  if(phase&&(phase==="__NONE__"?!!item.majorPlanPhaseId:item.majorPlanPhaseId!==phase))return false;
+  if(cost){const allocation=expenseRecordedAllocation(item);if(cost==="__REVIEW__"?!!allocation:!allocation||!(allocation[cost]>0))return false;}
+  return true;
+}
+function expenseSearchMatches(item,q){
+  if(!q)return true;
+  return normalize([item.status,memberName(expenseMemberId(item)),expensePayerName(item),item.category,item.subcategory,majorPlanName(item.majorPlanId),majorPlanPhaseName(item.majorPlanPhaseId),item.sentTo,item.fromAccount,item.reason,item.date,item.amount,money(item.amount)].join(" ")).includes(q);
+}
+function filteredExpenses() { const month=$("expenseMonth").value,status=$("expenseStatusFilter").value,member=$("expenseMemberFilter").value,payer=$("expensePayerFilter").value,category=$("expenseCategoryFilter").value,subcategory=$("expenseSubcategoryFilter").value,majorPlanId=$("expenseMajorPlanFilter").value,recipient=$("expenseSendToFilter").value,account=$("expenseAccountFilter").value,q=normalize($("expenseSearch").value),scope=$("expenseScopeFilter").value,phase=$("expensePhaseFilter").value,cost=$("expenseCostFilter").value; const matches=state.data.expenses.map(normalizeExpense).filter(function(x){return (!month||String(x.date).slice(0,7)===month)&&(!status||x.status===status)&&(!member||expenseMemberId(x)===member)&&(!payer||x.paidByMemberId===payer)&&(!category||x.category===category)&&(!subcategory||x.subcategory===subcategory)&&(!majorPlanId||x.majorPlanId===majorPlanId)&&(!recipient||x.sentTo===recipient)&&(!account||x.fromAccount===account)&&expenseScopeMatches(x,scope,phase,cost)&&expenseSearchMatches(x,q);}); return sortExpenseRecords(matches,$("expenseSort").value); }
+function renderExpenseRegisterFilters(items) {
+  const scope=$("expenseScopeFilter").value;
+  $("expenseFilterPanel").classList.toggle("project-filter-open",scope==="PROJECT"||!!$("expenseMajorPlanFilter").value);
+  all("[data-expense-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.expenseScope===scope)));
+  const labels={expenseMonth:"Month",expenseStatusFilter:"Status",expenseMemberFilter:"Historical for",expensePayerFilter:"Paid by",expenseCategoryFilter:"Category",expenseSubcategoryFilter:"Subcategory",expenseMajorPlanFilter:"Project",expensePhaseFilter:"Sub-project",expenseCostFilter:"Cost borne by",expenseSendToFilter:"Recipient",expenseAccountFilter:"Account",expenseSearch:"Search"};
+  $("expenseActiveFilters").innerHTML=Object.entries(labels).filter(([key])=>$(key).value&&(key!=="expenseMonth"||$(key).value!==currentMonth())).map(([key,label])=>{const el=$(key),value=el.selectedOptions&&el.selectedOptions[0]?el.selectedOptions[0].textContent:el.value;return '<button type="button" data-clear-expense-filter="'+h(key)+'" aria-label="Clear '+h(label)+' filter">'+h(label)+': '+h(value)+' <span aria-hidden="true">×</span></button>';}).join("");
+  const cost=$("expenseCostFilter").value,card=$("expenseCostSnapshot");
+  card.classList.toggle("hidden",!cost);
+  if(!cost)return;
+  if(cost==="__REVIEW__"){card.innerHTML='<strong>Allocation review</strong><small>'+h(plural(items.length,"matching record"))+' · cost allocation could not be verified; review each payment.</small>';return;}
+  let paid=0,planned=0;
+  items.forEach(item=>{const shares=expenseRecordedAllocation(item);if(shares) {if(item.status==="PAID")paid+=shares[cost]||0;else planned+=shares[cost]||0;}});
+  card.innerHTML='<div><small>'+h(memberName(cost))+' · paid cost share</small><strong>'+h(money(paid/100))+'</strong></div><div><small>Planned cost share</small><strong>'+h(money(planned/100))+'</strong></div><small>Register totals show the full expense amounts, not just this member’s share.</small>';
+}
 function startInlineExpenseEdit(id) {
   const item=state.data.expenses.find(function(entry){return entry.id===id;});
   if(!item||!mayDelete(item))return toast("Only the person who added this expenditure or an administrator can edit it.","error");
@@ -3631,6 +3704,7 @@ async function saveInlineExpenseRow(button) {
   const amount = value("amount"), date = value("date"), memberId=value("memberId"), category = value("category"), subcategory = value("subcategory"), sentTo = value("sentTo"), fromAccount = value("fromAccount"), reason = value("reason"), majorPlanId=value("majorPlanId"), majorPlanPhaseId=value("majorPlanPhaseId");
   if (!date || !category || !subcategory || !sentTo || !fromAccount || !reason || !(Number(amount) > 0)) return toast("Complete every row field and enter an amount greater than zero.", "error");
   const normalized = normalizeExpense(original);
+  if(normalized.splitMethod!=="PERSONAL"&&(Number(amount)!==Number(normalized.amount)||majorPlanId!==String(normalized.majorPlanId||"")||majorPlanPhaseId!==String(normalized.majorPlanPhaseId||"")))return toast("Use Full form to change the amount or project of a shared expense so you can review the cost allocation.","error");
   if(normalized.splitMethod!=="PERSONAL"&&!expenseSharingEnabled())return toast("Enable expense sharing to edit this shared payment without losing its allocation.","error");
   state.inlineExpenseId = "";
   const result = await mutate("updateExpense", { id: id, date: date, amount: amount, memberId:memberId, category: category, subcategory: subcategory, sentTo: sentTo, fromAccount: fromAccount, reason: reason, entryType: normalized.status === "PLANNED" ? "PREPLANNED" : normalized.entryType, recurringId: normalized.recurringId || "", majorPlanId:majorPlanId, majorPlanPhaseId:majorPlanPhaseId, paidByMemberId:normalized.paidByMemberId, sharedWithIds:normalized.sharedWithIds, splitMethod:normalized.splitMethod, shareAmounts:normalized.shareAmounts }, "Expenditure row updated.", null, "Saving expenditure row…");
@@ -3639,7 +3713,7 @@ async function saveInlineExpenseRow(button) {
 function renderExpenseCompactRow(item) {
   const reason=item.reason||item.sentTo||"Expenditure";
   const status=item.status==="PLANNED"?"Preplanned":"Paid";
-  return '<details class="expense-compact-record '+h(item.status.toLowerCase())+'"><summary><span class="expense-compact-reason"><strong>'+h(reason)+'</strong><small>'+h(formatDate(item.date))+' · '+h(status)+'</small></span><strong class="expense-compact-amount">'+h(money(item.amount))+'</strong><span class="expense-compact-chevron" aria-hidden="true">⌄</span></summary><div class="expense-compact-detail">'+renderExpenseMobileCard(item)+'</div></details>';
+  return '<details class="expense-compact-record '+h(item.status.toLowerCase())+'"><summary><span class="expense-compact-date"><strong>'+h(formatEnglishDate(item.date))+'</strong><small class="compact-status">'+h(status)+'</small></span><strong class="expense-compact-amount">'+h(money(item.amount))+'</strong><span class="expense-compact-reason"><strong>'+h(reason)+'</strong><small>'+h(majorPlanName(item.majorPlanId)||item.category||"Everyday")+' · '+h(expensePayerName(item))+'</small></span><span class="expense-compact-chevron" aria-hidden="true">⌄</span></summary><div class="expense-compact-detail">'+renderExpenseMobileCard(item)+'</div></details>';
 }
 function renderExpenseMobileRecords(items) {
   const compact=state.expenseMobileMode!=="cards",container=$("expenseMobileCards");
@@ -3650,10 +3724,12 @@ function renderExpenseMobileRecords(items) {
 }
 function renderExpenses() {
   if(!state.data)return;
+  syncExpensePhaseFilter("expenseMajorPlanFilter","expensePhaseFilter");
   const items=filteredExpenses(),paid=items.filter(function(x){return x.status==="PAID";}),planned=items.filter(function(x){return x.status==="PLANNED";}),paidTotal=paid.reduce(function(s,x){return s+Number(x.amount||0);},0),plannedTotal=planned.reduce(function(s,x){return s+Number(x.amount||0);},0);
   if (state.inlineExpenseId && !items.some(function (item) { return item.id === state.inlineExpenseId&&mayDelete(item); })) state.inlineExpenseId = "";
+  renderExpenseRegisterFilters(items);
   renderExpenseMemberQuickFilters();
-  $("expenseStatementSnapshot").innerHTML='<span><small>Showing</small><strong>'+h(plural(items.length,"entry","entries"))+'</strong></span><span><small>Paid</small><strong>'+h(money(paidTotal))+'</strong></span>'+(planned.length?'<span><small>Preplanned</small><strong>'+h(money(plannedTotal))+'</strong></span>':'');
+  $("expenseStatementSnapshot").innerHTML='<span><small>Showing</small><strong>'+h(plural(items.length,"entry","entries"))+'</strong></span><span class="snapshot-paid"><small>Paid</small><strong>'+h(money(paidTotal))+'</strong></span><span class="snapshot-planned"><small>Planned</small><strong>'+h(money(plannedTotal))+'</strong></span>';
   $("expenseTotals").innerHTML='<span class="total-pill">'+plural(items.length,"entry","entries")+'</span><span class="total-pill">Paid '+h(money(paidTotal))+'</span>'+(planned.length?'<span class="total-pill planned">Preplanned '+h(money(plannedTotal))+'</span>':'');
   renderExpenseMemberAnalytics(items);
   renderExpenseOverview(items);

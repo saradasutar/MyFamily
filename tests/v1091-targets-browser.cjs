@@ -248,6 +248,8 @@ async function main(){
   await newCard.locator('[data-action="goal-project-ledger"]').click();
   assert.equal(await page.locator('#expenseMajorPlanFilter').inputValue(),"CREATED_PROJECT");
   assert.equal(await page.locator('#expenseMonth').inputValue(),"");
+  assert.equal(await page.locator('#expenseScopeFilter').inputValue(),"PROJECT");
+  assert(await page.locator('#expensePhaseFilter').isVisible());
   await page.evaluate(()=>goTo("targets"));
   await page.locator('[data-target-id="T1"] [data-action="edit-target"]').click();
   await page.locator('#targetProjectSelect').selectOption("P1");

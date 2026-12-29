@@ -20,7 +20,7 @@ const elements=new Map();function el(id){if(!elements.has(id))elements.set(id,{v
 function h(value){return String(value??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));}
 const state={data:{expenses:fixture},expenseMobileMode:'compact'};
 let renders=0;
-const c={Date,state,$:el,h,formatDate:x=>x,money:x=>'₹'+x,
+const c={Date,state,$:el,h,formatDate:x=>x,formatEnglishDate:x=>x,money:x=>'₹'+x,
   normalizeExpense:x=>({...x}),expenseMemberId:x=>x.memberId,
   normalize:x=>String(x||'').toLowerCase(),memberName:x=>x||'',majorPlanName:()=>'',majorPlanPhaseName:()=>'',mayDelete:x=>x.memberId==='M1',memberIdentityMarkup:x=>h(x),
   currentMonth:()=>'2026-12',renderExpenses:()=>renders++};

@@ -39,6 +39,7 @@ jobs:
           node tests/v1101-quick-entry.cjs
           node tests/v1102-session-payer.cjs
           node tests/v1103-project-cost.cjs
+          node tests/v1104-expense-workspace.cjs
   browser-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -59,6 +60,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: myfamily-v1103-browser-screenshots
+          name: myfamily-v1104-browser-screenshots
           path: browser-test-results/
           if-no-files-found: ignore

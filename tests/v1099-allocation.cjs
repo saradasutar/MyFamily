@@ -13,7 +13,7 @@ assert.deepEqual(plain(ctx.earlierSpendingMetrics(item,plan)),{recorded:250000,e
 assert.equal(plan.version,6);assert.equal(plan.phases[0].status,'PLANNED');assert.equal(plan.phases[1].progress,40);
 assert(app.includes('confirmEarlierSpending:true,createMissingExpensePhases:false'));
 assert(app.includes('const totalKnown=(!plan.projectId||!!ledger)&&(m.earlier===0||!plan.projectId)'));
-const clock=vm.createContext({state:{token:'x'},sessionStorage:{getItem:()=>String(1000)},Date:{now:()=>86401000},DEFAULT_IDLE_TIMEOUT_MINUTES:1440,SESSION_ACTIVITY_KEY:'t',endSession:()=>clock.expired=true});
+const clock=vm.createContext({state:{token:'x',sessionSource:'legacy',sessionLastActivity:1000},Date:{now:()=>86401000},DEFAULT_IDLE_TIMEOUT_MINUTES:1440,SESSION_ACTIVITY_KEY:'t',endSession:()=>clock.expired=true});
 vm.runInContext(app.slice(app.indexOf('function sessionActivityAt()'),app.indexOf('function idleTimeoutLabel(')),clock);
 assert.equal(clock.idleTimeoutMinutes(),1440);assert.equal(clock.checkMobileExpiry(),true);assert.equal(clock.expired,true);
 clock.Date.now=()=>86400999;assert.equal(clock.checkMobileExpiry(),false);

@@ -25,7 +25,7 @@ const c={Date,state,$:el,h,formatDate:x=>x,money:x=>'₹'+x,
   normalize:x=>String(x||'').toLowerCase(),memberName:x=>x||'',majorPlanName:()=>'',majorPlanPhaseName:()=>'',mayDelete:x=>x.memberId==='M1',memberIdentityMarkup:x=>h(x),
   currentMonth:()=>'2026-12',renderExpenses:()=>renders++};
 vm.createContext(c);
-vm.runInContext(app.match(/const EXPENSE_DETAIL_FILTER_IDS = \[[^\n]+\];/)[0]+section('function sortExpenseRecords(', 'function startInlineExpenseEdit(')+section('function renderExpenseMobileCard(', 'async function saveInlineExpenseRow(')+section('function renderExpenseCompactRow(', 'function renderExpenses(')+section('function expenseBudgetSummary(', 'function renderExpenseOverview('),c);
+vm.runInContext(app.match(/const EXPENSE_DETAIL_FILTER_IDS = \[[^\n]+\];/)[0]+section('function sortExpenseRecords(', 'function startInlineExpenseEdit(')+section('function expensePayerName(', 'async function saveInlineExpenseRow(')+section('function renderExpenseCompactRow(', 'function renderExpenses(')+section('function expenseBudgetSummary(', 'function renderExpenseOverview('),c);
 const ids=items=>Array.from(items,x=>x.id);
 const before=ids(fixture);
 assert.deepEqual(ids(c.sortExpenseRecords(fixture,'DATE_DESC')),['recent','earlier','legacy1','legacy2','old','other-month','undated']);console.log('PASS: latest expense date; same-day creation timestamp; stable legacy ties');
@@ -34,6 +34,7 @@ assert.deepEqual(ids(c.sortExpenseRecords(fixture,'CREATED_DESC')),['old','recen
 assert.deepEqual(ids(fixture),before);console.log('PASS: sorting does not mutate source data');
 el('expenseMonth').value='2026-12';el('expenseSort').value='DATE_DESC';el('expenseMemberFilter').value='M1';el('expenseCategoryFilter').value='Food';
 assert.deepEqual(ids(c.filteredExpenses()),['earlier','legacy1','legacy2','old']);console.log('PASS: existing filters combine with sorting');
+fixture[1].paidByMemberId='M2';el('expensePayerFilter').value='M2';assert.deepEqual(ids(c.filteredExpenses()),['earlier']);el('expensePayerFilter').value='';
 assert(c.hasExpenseDetailFilters());c.resetExpenseFilters();assert.equal(el('expenseMonth').value,'2026-12');assert.equal(el('expenseMemberFilter').value,'');assert.equal(el('expenseCategoryFilter').value,'');assert(!c.hasExpenseDetailFilters());assert.equal(renders,1);c.setExpensePeriod('');assert.equal(c.filteredExpenses().length,7);assert.equal(renders,2);console.log('PASS: reset restores current month; all dates includes all records');
 let markup=c.renderExpenseCompactRow(fixture[2]);assert(markup.includes('<details'));assert(markup.includes('2026-12-21'));assert(markup.includes('₹300'));assert(markup.includes('Preplanned'));assert(!markup.includes('<script>'));assert(markup.includes('&lt;script&gt;'));assert(!markup.includes('data-action="delete-expense"'));console.log('PASS: compact summary escapes text and preserves read-only state');
 markup=c.renderExpenseCompactRow({...fixture[1],status:'PLANNED'});assert(markup.includes('data-action="mark-planned-paid"'));assert(markup.includes('data-action="edit-expense"'));assert(markup.includes('data-action="delete-expense"'));console.log('PASS: expanded compact record preserves permitted actions');

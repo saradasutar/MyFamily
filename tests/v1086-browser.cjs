@@ -204,6 +204,44 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},permissions,'mobile');({page,context,errors}=run);
   await checkWidth(page,'Mobile home');
+  const centre=page.locator('#homeActionCentre');
+  assert(await centre.isVisible());
+  assert.equal(await centre.locator('[data-home-kind=payments]').getAttribute('aria-pressed'),'true');
+  assert.equal(await centre.locator('.home-action-row').count(),3);
+  assert((await centre.locator('#homeActionCount').innerText()).includes('2 overdue'));
+  await centre.screenshot({path:path.join(out,'mobile-action-centre-payments.png')});
+  await centre.locator('[data-home-filter=overdue]').click();
+  assert.equal(await centre.locator('.home-action-row').count(),2);
+  await centre.locator('.home-action-row').filter({hasText:'Planned purchase'}).locator('[data-home-open]').click();
+  await page.locator('#expenseDialog[open]').waitFor();
+  assert.equal(await page.locator('#expenseMarkPaidId').inputValue(),'E3');
+  await page.locator('#expenseDialog .modal-close').click();
+  await centre.locator('[data-home-filter=soon]').click();
+  assert.equal(await centre.locator('.home-action-row').count(),1);
+  await centre.locator('[data-home-open]').click();
+  await page.locator('#expenseDialog[open]').waitFor();
+  assert.equal(await page.locator('#expenseRecurringId').inputValue(),'R1');
+  await page.locator('#expenseDialog .modal-close').click();
+  assert.equal(run.requests.filter(x=>x==='createExpense'||x==='markPlannedExpensePaid'||x==='payRecurringExpense').length,0,'Review must not record a payment');
+  await page.evaluate(()=>{
+    state.data.targetPlanningVersion=7;
+    state.data.targets.push({id:'QUEUE_TARGET',title:'House completing',ownerId:'ALL',category:'Home',targetAmount:4000,currentAmount:0,createdBy:'M1',dueDate:'2026-12-26',planJson:JSON.stringify({version:6,status:'IN_PROGRESS',phases:[{title:'Painting',status:'IN_PROGRESS',progress:35,dueDate:'2026-12-25',tasks:[{title:'Buy paint',status:'PLANNED',dueDate:'2026-12-20'}]},{title:'Electrical',status:'PLANNED',dueDate:'2026-12-27',tasks:[]},{title:'Foundation',status:'COMPLETED',progress:100,dueDate:'2026-12-01'}]})});
+    renderHomeActionCentre();
+  });
+  await centre.locator('[data-home-kind=work]').click();
+  assert.equal(await centre.locator('.home-action-row').count(),2);
+  assert((await centre.locator('.home-action-row').first().innerText()).includes('Buy paint'));
+  assert((await centre.locator('.home-action-row').first().innerText()).includes('35% done'));
+  await centre.screenshot({path:path.join(out,'mobile-action-centre-work.png')});
+  await centre.locator('[data-home-open]').first().click();
+  await page.locator('#projectReviewDialog[open]').waitFor();
+  assert.equal(await page.locator('#projectReviewWorkTab').getAttribute('aria-pressed'),'true');
+  await page.locator('#projectReviewDialog [data-close]').first().click();
+  await page.evaluate(()=>refreshData());
+  await centre.locator('[data-home-kind=payments]').click();
+  await checkWidth(page,'Mobile action centre');
+  console.log('PASS home attention queue: overdue/upcoming filters, planned/recurring review forms, precise project work review, no automatic payments');
+
   for(const width of [320,360,390,430,720]){
     await page.setViewportSize({width,height:844});
     await checkMobileDock(page,['Home','Reminders','Add','Expenses','More']);
@@ -307,6 +345,8 @@ async function main(){
   await context.close();
   run=await setup({width:390,height:844},['EXPENSES'],'limited');({page,context,errors}=run);
   await checkMobileDock(page,['Home','Add','Expenses','More']);
+  assert.equal(await page.locator('#homeActionTabs [data-home-kind=work]').count(),0);
+  assert.equal(await page.locator('#homeActionTabs [data-home-kind=payments]').count(),1);
   assert(!await page.locator('#familyNoticeboard').isVisible());
   assert.equal(await page.locator('#noticeList').textContent(),'');
   assert(!await page.locator('#financeNetCard').isVisible());
@@ -325,6 +365,7 @@ async function main(){
   assert.deepEqual(errors,[]);
   await page.evaluate(()=>{clearLocalSession();showLogin();});
   assert(!await page.locator('#mobileBottomNav').isVisible(),'Dock must be absent before sign-in and after sign-out');
+  assert.equal(await page.locator('#homeActionList').textContent(),'');
   assert.equal(await page.locator('#familyReportContent').textContent(),'');
   assert.equal(await page.locator('#noticeList').textContent(),'');
   console.log('PASS limited member home, report, search and logout retain privacy');

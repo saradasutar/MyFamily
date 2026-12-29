@@ -378,7 +378,7 @@ async function main(){
   await page.screenshot({path:path.join(out,"mobile-earlier-spending.png"),fullPage:false});
   await page.locator('#earlierSpendSave').click();
   await page.locator('#earlierSpendDialog[open]').waitFor({state:"hidden"});
-  await page.waitForFunction(()=>JSON.parse(state.data.targets.find(t=>t.id==="T2").planJson).historicalSpent===250000);
+  await page.waitForFunction(()=>JSON.parse(state.data.targets.find(t=>t.id==="T2").planJson||"{}").historicalSpent===250000);
   const alloc=JSON.parse(run.data.targets[1].planJson);
   assert.equal(alloc.version,6);assert.equal(alloc.phases[0].status,"PLANNED");assert.equal(alloc.phases[0].progress,0);
   assert.equal(run.data.targets[1].currentAmount,250000);assert.equal(run.expenseWrites.length,0);

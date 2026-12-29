@@ -25,6 +25,7 @@ const c={Date,state,$:el,h,formatDate:x=>x,money:x=>'₹'+x,
   normalize:x=>String(x||'').toLowerCase(),memberName:x=>x||'',majorPlanName:()=>'',majorPlanPhaseName:()=>'',mayDelete:x=>x.memberId==='M1',memberIdentityMarkup:x=>h(x),
   currentMonth:()=>'2026-12',renderExpenses:()=>renders++};
 vm.createContext(c);
+vm.runInContext(section('function allocateCostCents(', 'function projectCostPayload(')+section('function parseExpenseShares(', 'function selectedExpenseShareMembers(')+section('function expenseRecordedAllocation(', 'function projectResponsibilityModel('),c);
 vm.runInContext(app.match(/const EXPENSE_DETAIL_FILTER_IDS = \[[^\n]+\];/)[0]+section('function sortExpenseRecords(', 'function startInlineExpenseEdit(')+section('function expensePayerName(', 'async function saveInlineExpenseRow(')+section('function renderExpenseCompactRow(', 'function renderExpenses(')+section('function expenseBudgetSummary(', 'function renderExpenseOverview('),c);
 const ids=items=>Array.from(items,x=>x.id);
 const before=ids(fixture);

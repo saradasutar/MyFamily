@@ -427,6 +427,7 @@ async function main(){
   await page.locator('[data-expense-scope=PROJECT]').click();
   await page.locator('#expenseMajorPlanFilter').selectOption('P1');
   await page.locator('#expensePhaseFilter').selectOption('PH1');
+  await page.locator('#expenseAdvancedToggle').click();
   await page.locator('#expenseCostFilter').selectOption('M2');
   assert.equal(await page.locator('#expenseRows tr').count(),1);
   assert((await page.locator('#expenseCostSnapshot').innerText()).includes('₹50.20'));

@@ -1767,7 +1767,7 @@ function bindFilters() {
   $("expenseMajorPlanFilter").addEventListener("change",()=>{if($("expenseMajorPlanFilter").value)$("expenseScopeFilter").value="PROJECT";syncExpensePhaseFilter("expenseMajorPlanFilter","expensePhaseFilter");renderExpenses();});
   ["expensePhaseFilter","expenseCostFilter"].forEach(id=>$(id).addEventListener("change",renderExpenses));
   $("expenseAdvancedToggle").addEventListener("click",()=>{const b=$("expenseAdvancedToggle"),expanded=b.getAttribute("aria-expanded")==="true";b.setAttribute("aria-expanded",String(!expanded));b.textContent=expanded?"More filters":"Fewer filters";$("expenseFilterPanel").classList.toggle("advanced-open",!expanded);});
-  $("expenseActiveFilters").addEventListener("click",event=>{const b=event.target.closest("[data-clear-expense-filter]");if(!b||!EXPENSE_DETAIL_FILTER_IDS.includes(b.dataset.clearExpenseFilter))return;const key=b.dataset.clearExpenseFilter;$(key).value="";if(key==="expenseScopeFilter"||key==="expenseMajorPlanFilter"){ $("expenseMajorPlanFilter").value="";$("expensePhaseFilter").value="";}renderExpenses();});
+  $("expenseActiveFilters").addEventListener("click",event=>{const b=event.target.closest("[data-clear-expense-filter]");if(!b)return;const key=b.dataset.clearExpenseFilter;if(key==="expenseMonth"){setExpensePeriod(currentMonth());return;}if(!EXPENSE_DETAIL_FILTER_IDS.includes(key))return;$(key).value="";if(key==="expenseScopeFilter"||key==="expenseMajorPlanFilter"){ $("expenseMajorPlanFilter").value="";$("expensePhaseFilter").value="";}renderExpenses();});
   $("expensePrintMajorPlan").addEventListener("change",()=>{if($("expensePrintMajorPlan").value)$("expensePrintScope").value="PROJECT";syncExpensePhaseFilter("expensePrintMajorPlan","expensePrintPhase");});
   $("expensePrintScope").addEventListener("change",()=>{if($("expensePrintScope").value!=="PROJECT"){$("expensePrintMajorPlan").value="";$("expensePrintPhase").value="";}syncExpensePhaseFilter("expensePrintMajorPlan","expensePrintPhase");});
   $("expenseSort").addEventListener("change", renderExpenses);
@@ -3650,8 +3650,8 @@ function renderExpenseRegisterFilters(items) {
   const scope=$("expenseScopeFilter").value;
   $("expenseFilterPanel").classList.toggle("project-filter-open",scope==="PROJECT"||!!$("expenseMajorPlanFilter").value);
   all("[data-expense-scope]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.expenseScope===scope)));
-  const labels={expenseStatusFilter:"Status",expenseMemberFilter:"Historical for",expensePayerFilter:"Paid by",expenseCategoryFilter:"Category",expenseSubcategoryFilter:"Subcategory",expenseMajorPlanFilter:"Project",expensePhaseFilter:"Sub-project",expenseCostFilter:"Cost borne by",expenseSendToFilter:"Recipient",expenseAccountFilter:"Account",expenseSearch:"Search"};
-  $("expenseActiveFilters").innerHTML=Object.entries(labels).filter(([key])=>$(key).value).map(([key,label])=>{const el=$(key),value=el.selectedOptions&&el.selectedOptions[0]?el.selectedOptions[0].textContent:el.value;return '<button type="button" data-clear-expense-filter="'+h(key)+'" aria-label="Clear '+h(label)+' filter">'+h(label)+': '+h(value)+' <span aria-hidden="true">×</span></button>';}).join("");
+  const labels={expenseMonth:"Month",expenseStatusFilter:"Status",expenseMemberFilter:"Historical for",expensePayerFilter:"Paid by",expenseCategoryFilter:"Category",expenseSubcategoryFilter:"Subcategory",expenseMajorPlanFilter:"Project",expensePhaseFilter:"Sub-project",expenseCostFilter:"Cost borne by",expenseSendToFilter:"Recipient",expenseAccountFilter:"Account",expenseSearch:"Search"};
+  $("expenseActiveFilters").innerHTML=Object.entries(labels).filter(([key])=>$(key).value&&(key!=="expenseMonth"||$(key).value!==currentMonth())).map(([key,label])=>{const el=$(key),value=el.selectedOptions&&el.selectedOptions[0]?el.selectedOptions[0].textContent:el.value;return '<button type="button" data-clear-expense-filter="'+h(key)+'" aria-label="Clear '+h(label)+' filter">'+h(label)+': '+h(value)+' <span aria-hidden="true">×</span></button>';}).join("");
   const cost=$("expenseCostFilter").value,card=$("expenseCostSnapshot");
   card.classList.toggle("hidden",!cost);
   if(!cost)return;
@@ -3713,7 +3713,7 @@ async function saveInlineExpenseRow(button) {
 function renderExpenseCompactRow(item) {
   const reason=item.reason||item.sentTo||"Expenditure";
   const status=item.status==="PLANNED"?"Preplanned":"Paid";
-  return '<details class="expense-compact-record '+h(item.status.toLowerCase())+'"><summary><span class="expense-compact-date"><strong>'+h(formatDate(item.date))+'</strong><small class="compact-status">'+h(status)+'</small></span><strong class="expense-compact-amount">'+h(money(item.amount))+'</strong><span class="expense-compact-reason"><strong>'+h(reason)+'</strong><small>'+h(majorPlanName(item.majorPlanId)||item.category||"Everyday")+' · '+h(expensePayerName(item))+'</small></span><span class="expense-compact-chevron" aria-hidden="true">⌄</span></summary><div class="expense-compact-detail">'+renderExpenseMobileCard(item)+'</div></details>';
+  return '<details class="expense-compact-record '+h(item.status.toLowerCase())+'"><summary><span class="expense-compact-date"><strong>'+h(formatEnglishDate(item.date))+'</strong><small class="compact-status">'+h(status)+'</small></span><strong class="expense-compact-amount">'+h(money(item.amount))+'</strong><span class="expense-compact-reason"><strong>'+h(reason)+'</strong><small>'+h(majorPlanName(item.majorPlanId)||item.category||"Everyday")+' · '+h(expensePayerName(item))+'</small></span><span class="expense-compact-chevron" aria-hidden="true">⌄</span></summary><div class="expense-compact-detail">'+renderExpenseMobileCard(item)+'</div></details>';
 }
 function renderExpenseMobileRecords(items) {
   const compact=state.expenseMobileMode!=="cards",container=$("expenseMobileCards");
@@ -3729,7 +3729,7 @@ function renderExpenses() {
   if (state.inlineExpenseId && !items.some(function (item) { return item.id === state.inlineExpenseId&&mayDelete(item); })) state.inlineExpenseId = "";
   renderExpenseRegisterFilters(items);
   renderExpenseMemberQuickFilters();
-  $("expenseStatementSnapshot").innerHTML='<span><small>Showing</small><strong>'+h(plural(items.length,"entry","entries"))+'</strong></span><span><small>Paid</small><strong>'+h(money(paidTotal))+'</strong></span>'+(planned.length?'<span><small>Preplanned</small><strong>'+h(money(plannedTotal))+'</strong></span>':'');
+  $("expenseStatementSnapshot").innerHTML='<span><small>Showing</small><strong>'+h(plural(items.length,"entry","entries"))+'</strong></span><span class="snapshot-paid"><small>Paid</small><strong>'+h(money(paidTotal))+'</strong></span><span class="snapshot-planned"><small>Planned</small><strong>'+h(money(plannedTotal))+'</strong></span>';
   $("expenseTotals").innerHTML='<span class="total-pill">'+plural(items.length,"entry","entries")+'</span><span class="total-pill">Paid '+h(money(paidTotal))+'</span>'+(planned.length?'<span class="total-pill planned">Preplanned '+h(money(plannedTotal))+'</span>':'');
   renderExpenseMemberAnalytics(items);
   renderExpenseOverview(items);

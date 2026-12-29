@@ -293,10 +293,10 @@
             <label class="search-label">Search<input id="expenseSearch" type="search" placeholder="Reason, amount, payer, project…"></label>
             <div class="expense-scope-buttons" role="group" aria-label="Expense type"><button type="button" data-expense-scope="" aria-pressed="true">All expenses</button><button type="button" data-expense-scope="REGULAR" aria-pressed="false">Everyday</button><button type="button" data-expense-scope="PROJECT" aria-pressed="false">Projects</button></div>
             <input id="expenseScopeFilter" type="hidden">
-            <label>Month<input id="expenseMonth" type="month"></label>
-            <label>Status<select id="expenseStatusFilter"><option value="">All statuses</option><option value="PAID">Paid</option><option value="PLANNED">Planned</option></select></label>
-            <label>Paid by<select id="expensePayerFilter"><option value="">Any payer</option></select></label>
-            <label>Cost borne by<select id="expenseCostFilter"><option value="">Anyone</option></select></label>
+            <label data-expense-mobile-filter>Month<input id="expenseMonth" type="month"></label>
+            <label data-expense-mobile-filter>Status<select id="expenseStatusFilter"><option value="">All statuses</option><option value="PAID">Paid</option><option value="PLANNED">Planned</option></select></label>
+            <label data-expense-mobile-filter>Paid by<select id="expensePayerFilter"><option value="">Any payer</option></select></label>
+            <label data-expense-mobile-filter>Cost borne by<select id="expenseCostFilter"><option value="">Anyone</option></select></label>
             <label data-expense-project-filter>Project<select id="expenseMajorPlanFilter"><option value="">All projects</option></select></label>
             <label data-expense-project-filter>Sub-project<select id="expensePhaseFilter"><option value="">All sub-projects</option></select></label>
             <label data-expense-advanced>Category<select id="expenseCategoryFilter"><option value="">All categories</option></select></label>
@@ -324,7 +324,7 @@
             <div class="expense-chart-grid"><section><h4>Expenditure by payer</h4><div id="expenseMemberChart" class="expense-bar-chart"></div></section><section><h4>Category-wise paid expenditure</h4><div id="expenseCategoryChart" class="expense-bar-chart category-chart"></div></section></div>
           </article>
           <div id="expenseResultBar" class="expense-result-bar">
-            <div><h3>Expenditure records</h3><small id="expenseResultCount" aria-live="polite"></small></div>
+            <div><h3>Records</h3><small id="expenseResultCount" aria-live="polite"></small></div>
             <label class="expense-sort-label">Sort by<select id="expenseSort"><option value="DATE_DESC">Latest date</option><option value="CREATED_DESC">Recently added</option><option value="DATE_ASC">Oldest date</option><option value="AMOUNT_DESC">Highest amount</option><option value="AMOUNT_ASC">Lowest amount</option></select></label>
             <div class="expense-mobile-mode" role="group" aria-label="Mobile expenditure layout">
               <button id="expenseCompactMode" type="button" aria-pressed="true">Compact</button>

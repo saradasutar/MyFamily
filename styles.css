@@ -3049,3 +3049,26 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
  .expense-compact-reason>small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:.65rem;line-height:1.25}
 }
 @media print{.expense-workspace,.expense-workspace-toolbar,.expense-filter-panel,.expense-active-filters{display:none!important}}
+
+/* Keep the date/amount/reason register within reach on a phone. */
+.expense-statement-snapshot .snapshot-paid{background:#f0fbf7;border-color:#c9e4da}
+.expense-statement-snapshot .snapshot-paid strong{color:#146956}
+.expense-statement-snapshot .snapshot-planned{background:#fffaec;border-color:#ead8a9}
+.expense-statement-snapshot .snapshot-planned strong{color:#80570c}
+@media(max-width:650px){
+ .expense-filter-panel:not(.advanced-open) [data-expense-mobile-filter]{display:none!important}
+ .expense-filter-panel .search-label{font-size:0}
+ .expense-filter-panel .search-label input{font-size:.83rem;margin-top:0}
+ .expense-active-filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:2px}
+ .expense-active-filters button{flex:0 0 auto;max-width:95%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #view-expenses>.expense-statement-intro>div:first-child{display:none}
+ #view-expenses>.expense-statement-intro{padding:7px;background:transparent;box-shadow:none;border:0}
+ .expense-statement-snapshot span{padding:7px 6px}
+ .expense-result-bar{display:grid;grid-template-columns:1fr auto;gap:6px}
+ .expense-result-bar>div:first-child{min-width:0}
+ .expense-result-bar>div:first-child small{display:none}
+ .expense-result-bar .expense-mobile-mode{grid-column:1/-1}
+ .expense-result-bar .expense-mobile-mode button{min-height:30px}
+ .expense-compact-record>summary{grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.55fr) 10px;gap:6px}
+ .expense-compact-date strong{font-size:.77rem}
+}

@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "myfamily-shell-v1107-portfolio";
+const CACHE_NAME = "myfamily-shell-v1108-project-participants";
 const SHELL_ASSETS = [
   "./", "./index.html", "./quick-expense.html",
   "./styles.css?v=1.1.08", "./config.js?v=1.1.08", "./app.js?v=1.1.08",

@@ -2782,7 +2782,7 @@ function renderSmartBudgetSettings() {
   $("smartBudgetEnabled").checked=cfg.enabled===true;
   $("smartBudgetMonthlyLimit").value=Number(cfg.monthlyLimit||0)||"";
   const allowed=new Set(Array.isArray(cfg.allowedMemberIds)?cfg.allowedMemberIds:[]);
-  const members=(state.data.adminMembers||state.data.members||[]).filter(m=>m.active!==false&&m.role!=="ADMIN");
+  const members=(state.data.members||[]).filter(m=>m.role!=="ADMIN");
   $("smartBudgetMemberOptions").innerHTML=members.length?members.map(m=>'<label class="check-row"><input type="checkbox" data-smart-budget-member="'+h(m.id)+'" '+(allowed.has(m.id)?"checked":"")+'> '+h(m.name)+'</label>').join(""):'<small>No active family member accounts are available.</small>';
   const limits=cfg.categoryLimits&&typeof cfg.categoryLimits==="object"?cfg.categoryLimits:{};
   const categories=activeExpenseCategories();

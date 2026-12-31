@@ -2,7 +2,7 @@
 
 const CONFIG = window.FAMILY_DASHBOARD_CONFIG || {};
 const PLACEHOLDER_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
-const FRONTEND_VERSION = "1.1.07";
+const FRONTEND_VERSION = "1.1.08";
 const SAVED_USERNAME_KEY = "familyDashboardUsername";
 const SESSION_TOKEN_KEY = "familyDashboardToken";
 const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440;
@@ -75,9 +75,9 @@ let refreshPromise = null;
 const viewTitles = {
   home: "Family overview", expenses: "Expenditure", income: "Income", targets: "Family targets",
   dates: "Reminders", calendar: "Family calendar", activities: "Family Knowledge", diary: "Family diary", photos: "Family memories",
-  experiences: "Family experiences", family: "Family tree", admin: "Administration"
+  experiences: "Family experiences", family: "Family tree", budget: "Smart budget planner", admin: "Administration"
 };
-const viewModules = { expenses: "EXPENSES", income: "INCOME", targets: "TARGETS", dates: "DATES", calendar: "CALENDAR", activities: "CALENDAR", diary: "DIARY", photos: "PHOTOS", experiences: "EXPERIENCES" };
+const viewModules = { expenses: "EXPENSES", budget: "EXPENSES", income: "INCOME", targets: "TARGETS", dates: "DATES", calendar: "CALENDAR", activities: "CALENDAR", diary: "DIARY", photos: "PHOTOS", experiences: "EXPERIENCES" };
 const currencySymbols = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
 const DEFAULT_EXPENSE_SUBCATEGORIES = {
   "Home": ["Maintenance", "Repairs", "Rent", "Furniture", "Domestic help", "Other home"],
@@ -147,6 +147,7 @@ function canUploadMemories() {
   return !!(state.data && state.data.settings && state.data.settings.memoryUploadPolicy === "MEMBERS_WITH_ACCESS" && hasModuleAccess("PHOTOS"));
 }
 function expenseSharingEnabled() { return !!(state.data && state.data.settings && (state.data.settings.expenseSettlementEnabled === true || String(state.data.settings.expenseSettlementEnabled).toLowerCase() === "true")); }
+function smartBudgetPlannerVisible() { return !!(isAdmin() || (state.data && state.data.smartBudgetPlanner && state.data.smartBudgetPlanner.enabled === true && hasModuleAccess("EXPENSES"))); }
 function adjustableIdleTimeoutSupported() {
   const version = String(state.data && state.data.backendVersion || state.backendVersion || "0.0.0").split(".").map(Number);
   return (version[0] || 0) > 1 || ((version[0] || 0) === 1 && ((version[1] || 0) > 0 || ((version[1] || 0) === 0 && (version[2] || 0) >= 37)));
@@ -897,6 +898,7 @@ function syncMobileDockSelection(view) {
 }
 function goTo(view) {
   if (view === "admin" && !isAdmin()) return;
+  if (view === "budget" && !smartBudgetPlannerVisible()) return toast("The Smart Budget Planner is not enabled for this account.", "error");
   if (viewModules[view] && !hasModuleAccess(viewModules[view])) return toast("Your administrator has not enabled this section for your account.", "error");
   if(view==="expenses")setExpenseWorkspace("records");
   state.view = view;
@@ -1743,6 +1745,8 @@ function bindForms() {
   $("traditionGuideForm").addEventListener("submit", saveTraditionGuide);
   $("familyTreePrintForm").addEventListener("submit", printFamilyTree);
   $("settingsForm").addEventListener("submit", saveSettings);
+  $("saveSmartBudgetSettings").addEventListener("click", saveSmartBudgetSettings);
+  $("smartBudgetMonth").addEventListener("change", renderSmartBudgetPlanner);
   $("quickExpenseLinkForm").addEventListener("submit", saveQuickExpenseLink);
   $("quickExpensePayerMode").addEventListener("change", syncQuickExpenseLinkFields);
   $("quickExpenseDefaultCategory").addEventListener("change", syncQuickExpenseLinkSubcategories);
@@ -2773,6 +2777,75 @@ async function deleteMemberPhoto() {
   if(!id||!window.confirm("Delete this member’s profile photo? The Drive file will be moved to Trash."))return;
   await mutate("deleteMemberPhoto",{id:id},"Member photo removed.","memberPhotoDialog","Removing member photo…");
 }
+function renderSmartBudgetSettings() {
+  const cfg=state.data.smartBudgetPlanner||{};
+  $("smartBudgetEnabled").checked=cfg.enabled===true;
+  $("smartBudgetMonthlyLimit").value=Number(cfg.monthlyLimit||0)||"";
+  const allowed=new Set(Array.isArray(cfg.allowedMemberIds)?cfg.allowedMemberIds:[]);
+  const members=(state.data.adminMembers||state.data.members||[]).filter(m=>m.active!==false&&m.role!=="ADMIN");
+  $("smartBudgetMemberOptions").innerHTML=members.length?members.map(m=>'<label class="check-row"><input type="checkbox" data-smart-budget-member="'+h(m.id)+'" '+(allowed.has(m.id)?"checked":"")+'> '+h(m.name)+'</label>').join(""):'<small>No active family member accounts are available.</small>';
+  const limits=cfg.categoryLimits&&typeof cfg.categoryLimits==="object"?cfg.categoryLimits:{};
+  const categories=activeExpenseCategories();
+  $("smartBudgetCategoryLimits").innerHTML=categories.length?categories.map(category=>'<label>'+h(category.name)+'<input type="number" min="0" max="1000000000" step="0.01" data-smart-budget-category="'+h(category.name)+'" value="'+(Number(limits[category.name]||0)||"")+'" placeholder="No limit"></label>').join(""):'<small>No active categories are configured.</small>';
+  all("[data-smart-budget-alert]").forEach(input=>{input.checked=Array.isArray(cfg.alerts)?cfg.alerts.map(Number).includes(Number(input.dataset.smartBudgetAlert)):true;});
+}
+async function saveSmartBudgetSettings() {
+  if(!isAdmin())return;
+  const allowedMemberIds=all("[data-smart-budget-member]:checked").map(input=>input.dataset.smartBudgetMember);
+  const categoryLimits={};
+  all("[data-smart-budget-category]").forEach(input=>{const value=Number(input.value||0);if(value>0)categoryLimits[input.dataset.smartBudgetCategory]=value;});
+  const alerts=all("[data-smart-budget-alert]:checked").map(input=>Number(input.dataset.smartBudgetAlert));
+  await mutate("saveSmartBudgetSettings",{
+    enabled:$("smartBudgetEnabled").checked,
+    monthlyLimit:Number($("smartBudgetMonthlyLimit").value||0),
+    allowedMemberIds:allowedMemberIds,
+    categoryLimits:categoryLimits,
+    alerts:alerts
+  },"Smart Budget Planner settings saved.");
+}
+function renderSmartBudgetPlanner() {
+  if(!state.data||!smartBudgetPlannerVisible())return;
+  const cfg=state.data.smartBudgetPlanner||{};
+  const monthInput=$("smartBudgetMonth");
+  if(!monthInput.value)monthInput.value=currentMonth();
+  const month=monthInput.value||currentMonth(),today=todayIso(),daysInMonth=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
+  const selected=(state.data.expenses||[]).map(normalizeExpense).filter(x=>String(x.date||"").slice(0,7)===month);
+  const paid=selected.filter(x=>String(x.status||"PAID").toUpperCase()==="PAID");
+  const planned=selected.filter(x=>String(x.status||"").toUpperCase()!=="PAID");
+  const paidTotal=paid.reduce((sum,x)=>sum+Number(x.amount||0),0);
+  const plannedTotal=planned.reduce((sum,x)=>sum+Number(x.amount||0),0);
+  const projectPaid=paid.filter(x=>!!(x.majorPlanId||String(x.entryType||"").toUpperCase()==="PROJECT")).reduce((sum,x)=>sum+Number(x.amount||0),0);
+  const budget=Number(cfg.monthlyLimit||0),pct=budget>0?paidTotal/budget*100:0;
+  const isCurrentMonth=month===today.slice(0,7),elapsed=isCurrentMonth?Math.max(1,Number(today.slice(8,10))):daysInMonth;
+  const projection=isCurrentMonth?paidTotal/elapsed*daysInMonth:paidTotal;
+  const remaining=budget>0?budget-paidTotal:null;
+  const fmt=value=>money(Math.round((Number(value)||0)*100)/100);
+  $("smartBudgetSummary").innerHTML=
+    '<article class="smart-budget-card budget-actual"><small>Paid actual</small><strong>'+h(fmt(paidTotal))+'</strong><em>'+h(paid.length+' paid record(s)')+'</em></article>'+
+    '<article class="smart-budget-card budget-planned"><small>Planned payments</small><strong>'+h(fmt(plannedTotal))+'</strong><em>Not included in paid total</em></article>'+
+    '<article class="smart-budget-card budget-limit"><small>Monthly limit</small><strong>'+(budget>0?h(fmt(budget)):'Not set')+'</strong><em>'+(budget>0?h((pct).toFixed(1)+'% used'):'Set a limit in Administration')+'</em></article>'+
+    '<article class="smart-budget-card budget-projection"><small>'+ (isCurrentMonth?'Projected month-end':'Month actual')+'</small><strong>'+h(fmt(projection))+'</strong><em>'+(isCurrentMonth?'Linear estimate from paid spending to date':'Completed-period actual')+'</em></article>'+
+    '<article class="smart-budget-card budget-remaining"><small>Budget remaining</small><strong>'+(remaining===null?'—':h(fmt(remaining)))+'</strong><em>'+(remaining!==null?(remaining<0?'Over limit':'Based on paid expenditure'):'No monthly limit configured')+'</em></article>';
+  const levels=Array.isArray(cfg.alerts)?cfg.alerts.map(Number):[];
+  const alertItems=[];
+  if(budget>0)levels.forEach(level=>{if(pct>=level)alertItems.push({level:level,label:'Monthly family limit',amount:paidTotal,limit:budget});});
+  Object.keys(cfg.categoryLimits||{}).forEach(name=>{
+    const limit=Number(cfg.categoryLimits[name]||0);if(limit<=0)return;
+    const amount=paid.filter(x=>String(x.category||"Other")===name).reduce((sum,x)=>sum+Number(x.amount||0),0),ratio=amount/limit*100;
+    levels.forEach(level=>{if(ratio>=level)alertItems.push({level:level,label:name,amount:amount,limit:limit});});
+  });
+  $("smartBudgetAlertStatus").textContent=alertItems.length?alertItems.length+" alert(s) reached":"Within configured thresholds";
+  $("smartBudgetAlerts").innerHTML=alertItems.length?alertItems.sort((a,b)=>b.level-a.level).map(item=>'<div class="smart-budget-alert level-'+item.level+'"><strong>'+item.level+'%</strong><span>'+h(item.label)+'</span><em>'+h(fmt(item.amount))+' / '+h(fmt(item.limit))+'</em></div>').join(""):'<p class="smart-budget-clear">'+(budget>0||Object.keys(cfg.categoryLimits||{}).length?'No configured alert threshold has been reached for this period.':'No budget limits have been configured yet.')+'</p>';
+  const categoryRows=Object.keys(cfg.categoryLimits||{}).filter(name=>Number(cfg.categoryLimits[name])>0).map(name=>{
+    const limit=Number(cfg.categoryLimits[name]),amount=paid.filter(x=>String(x.category||"Other")===name).reduce((sum,x)=>sum+Number(x.amount||0),0),ratio=amount/limit*100,width=Math.max(0,Math.min(100,ratio));
+    return '<article class="smart-budget-category"><div><strong>'+h(name)+'</strong><span>'+h(fmt(amount))+' / '+h(fmt(limit))+'</span></div><div class="smart-budget-track"><i style="width:'+width.toFixed(1)+'%"></i></div><small>'+ratio.toFixed(1)+'% used</small></article>';
+  });
+  $("smartBudgetCategoryCards").innerHTML=categoryRows.length?categoryRows.join(""):'<p class="smart-budget-clear">No category-wise limits are configured. An administrator can add them in Administration → Smart budget.</p>';
+  $("smartBudgetAlertStatus").classList.toggle("success",!alertItems.length);
+  const note=document.getElementById("smartBudgetProjectNote");
+  if(note)note.remove();
+  $("smartBudgetSummary").insertAdjacentHTML("afterend",'<p id="smartBudgetProjectNote" class="smart-budget-project-note">Project-linked payments: <strong>'+h(fmt(projectPaid))+'</strong> · included within Paid actual above; not an additional amount.</p>');
+}
 async function saveSettings(event) {
   event.preventDefault();
   const result = await mutate("saveSettings", {
@@ -3189,6 +3262,7 @@ function renderView(view) {
   if (!state.data) return;
   if (view === "home") renderHome();
   if (view === "expenses") { renderMajorPlans(); renderExpenses(); renderRecurringExpenses(); }
+  if (view === "budget") renderSmartBudgetPlanner();
   if (view === "income") renderIncome();
   if (view === "targets") renderTargets();
   if (view === "dates") { renderDates(); loadActivitiesJournal().then(renderDates).catch(function(){}); }
@@ -3203,6 +3277,8 @@ function renderView(view) {
 }
 function applyAccessUI() {
   all("[data-module]").forEach(function (el) { el.classList.toggle("hidden", !hasModuleAccess(el.dataset.module)); });
+  $("smartBudgetNav").classList.toggle("hidden", !smartBudgetPlannerVisible());
+  if (state.view === "budget" && !smartBudgetPlannerVisible()) goTo("home");
   renderFamilyFinancialReport();
   renderHomeActionCentre();
   if(!hasModuleAccess("TARGETS"))clearTargetPortfolio(true);
@@ -6054,6 +6130,7 @@ function renderAdmin() {
   const idleTimeoutSupported=adjustableIdleTimeoutSupported(),idleSelect=$("settingSessionIdleMinutes"),closePolicySelect=$("settingSessionClosePolicy"),idleHelp=$("sessionIdleTimeoutHelp"); idleSelect.value=String(desktopIdleTimeoutMinutes()); idleSelect.disabled=!idleTimeoutSupported; closePolicySelect.value=sessionClosePolicy(); closePolicySelect.disabled=!idleTimeoutSupported; idleHelp.textContent=idleTimeoutSupported?(Number(state.data.settings.sessionIdleMinutes)===1440?"Browser and app remember your session for up to 24 hours of inactivity. Manual sign-out ends it immediately. Use on trusted devices only.":"This device uses a 24-hour limit. Save Family settings to request 24 hours from the server as well; a shorter server limit still takes precedence."):"Deploy the matching backend to enable server session controls."; idleHelp.classList.toggle("version-warning",!idleTimeoutSupported);
   $("settingMonthlyExpenseBudget").value=Number(state.data.settings.monthlyExpenseBudget||0)||"";
   $("settingExpenseSettlementEnabled").checked=expenseSharingEnabled();
+  renderSmartBudgetSettings();
   const configuredCategories=expenseCategoryConfig(), activeCategories=configuredCategories.filter(function(category){return category.active!==false;}); $("adminExpenseCategorySummary").textContent=plural(configuredCategories.length,"category","categories")+" · "+activeCategories.length+" active";
   renderQuickExpenseLinks();
   const backup=state.data.backupStatus||{}; $("automaticBackupStatus").textContent=backup.automatic?"● Monthly backup enabled":"● Monthly backup needs setup"; $("automaticBackupStatus").classList.toggle("success",!!backup.automatic); $("lastBackupText").textContent=backup.lastBackupAt?("Last backup: "+new Date(backup.lastBackupAt).toLocaleString("en-IN")+(backup.lastBackupName?" · "+backup.lastBackupName:"")):"No backup created yet."; $("backupFolderLink").classList.toggle("hidden",!backup.folderUrl); if(backup.folderUrl)$("backupFolderLink").href=backup.folderUrl;

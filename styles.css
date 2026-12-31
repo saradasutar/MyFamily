@@ -3347,3 +3347,22 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .portfolio-action:focus-visible,.target-view-tabs button:focus-visible{outline:2px solid #6c43c6;outline-offset:2px}
 @media(max-width:720px){#view-targets .target-portfolio-grid{grid-template-columns:1fr}.portfolio-card{padding:11px;gap:7px}.portfolio-metric{padding:8px 9px}.target-view-tabs button{padding:7px 11px}.portfolio-actions{gap:5px}.portfolio-action{padding:6px 7px}}
 @media(max-width:360px){.portfolio-action{flex-basis:45%}.portfolio-metric-head{display:block}.portfolio-metric-head strong{display:block;margin-top:2px}.target-view-tabs button{padding:7px 9px}}
+
+/* v1.1.08 — separate project participants from common expenditure */
+.project-participant-section{margin:12px 0;padding:13px;border:1px solid #dce6e1;border-radius:14px;background:linear-gradient(145deg,#f7fbf8,#f6f8fc)}
+.project-participant-section legend{padding:0 7px;color:#245c4a;font-weight:800;font-size:13px}
+.project-participant-section>p,.project-participant-section>small{display:block;margin:4px 0 10px;color:#66776f;font-size:12px;line-height:1.5}
+.project-participant-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0}
+.project-participant-option{display:flex;align-items:center;gap:8px;min-width:0;padding:9px 10px;border:1px solid #dce7e0;border-radius:10px;background:#fff;color:#34483e;font-size:12px}
+.project-participant-option input{flex:0 0 auto;accent-color:#247454}
+.project-participant-option span{overflow-wrap:anywhere}
+.project-participant-retained{grid-column:1/-1;margin:2px 0;color:#7b6a54;font-size:11px;line-height:1.45}
+.major-plan-participants{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 10px;align-items:center;margin:11px 0;padding:10px 12px;border:1px solid #dce9e2;border-radius:12px;background:#f8fcf9}
+.major-plan-participant-type{display:inline-flex;align-items:center;justify-content:center;padding:5px 9px;border-radius:99px;background:#e5f2eb;color:#276448;font-size:10px;font-weight:800;white-space:nowrap}
+.major-plan-participants>div{min-width:0}
+.major-plan-participants>div strong,.major-plan-participants>div span{display:block;overflow-wrap:anywhere}
+.major-plan-participants>div strong{color:#30443a;font-size:12px}
+.major-plan-participants>div span{margin-top:2px;color:#52645a;font-size:12px;line-height:1.45}
+.major-plan-participants>small{grid-column:1/-1;color:#63736a;font-size:10px;line-height:1.45}
+.phase-cost-details.hidden{display:none!important}
+@media(max-width:640px){.project-participant-list{grid-template-columns:minmax(0,1fr)}.project-participant-option{min-height:40px}.major-plan-participants{gap:7px;padding:9px 10px}}

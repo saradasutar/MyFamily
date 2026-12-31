@@ -3347,3 +3347,44 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline:3px solid
 .portfolio-action:focus-visible,.target-view-tabs button:focus-visible{outline:2px solid #6c43c6;outline-offset:2px}
 @media(max-width:720px){#view-targets .target-portfolio-grid{grid-template-columns:1fr}.portfolio-card{padding:11px;gap:7px}.portfolio-metric{padding:8px 9px}.target-view-tabs button{padding:7px 11px}.portfolio-actions{gap:5px}.portfolio-action{padding:6px 7px}}
 @media(max-width:360px){.portfolio-action{flex-basis:45%}.portfolio-metric-head{display:block}.portfolio-metric-head strong{display:block;margin-top:2px}.target-view-tabs button{padding:7px 9px}}
+
+
+/* Smart Family Budget Planner */
+.smart-budget-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:8px 0 22px}
+.smart-budget-heading h2{margin:4px 0 6px;font-size:clamp(1.45rem,3vw,2rem)}
+.smart-budget-heading p{margin:0;color:var(--muted)}
+.smart-budget-heading label{min-width:160px}
+.smart-budget-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:0 0 14px}
+.smart-budget-card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 5px 20px rgba(35,31,70,.04)}
+.smart-budget-card small,.smart-budget-card em{display:block;color:var(--muted);font-size:.78rem;font-style:normal}
+.smart-budget-card strong{display:block;margin:9px 0 5px;font-size:clamp(1.1rem,2.2vw,1.55rem);overflow-wrap:anywhere}
+.smart-budget-card.budget-actual{border-top:3px solid var(--teal)}
+.smart-budget-card.budget-planned{border-top:3px solid var(--gold)}
+.smart-budget-card.budget-limit{border-top:3px solid var(--violet)}
+.smart-budget-card.budget-projection{border-top:3px solid var(--rose)}
+.smart-budget-card.budget-remaining{border-top:3px solid var(--green)}
+.smart-budget-project-note,.smart-budget-footnote{color:var(--muted);font-size:.82rem;margin:0 0 18px}
+.smart-budget-alert-panel,.smart-budget-category-panel{margin:16px 0;padding:18px}
+.smart-budget-alerts{display:grid;gap:8px}
+.smart-budget-alert{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--canvas)}
+.smart-budget-alert strong{font-size:.9rem;color:var(--danger)}
+.smart-budget-alert em{font-size:.82rem;font-style:normal;color:var(--muted);text-align:right}
+.smart-budget-alert.level-75 strong{color:var(--gold)}
+.smart-budget-alert.level-90 strong{color:var(--coral)}
+.smart-budget-alert.level-100 strong{color:var(--danger)}
+.smart-budget-clear{margin:6px 0;color:var(--muted);font-size:.9rem}
+.smart-budget-category-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.smart-budget-category{padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.smart-budget-category>div:first-child{display:flex;justify-content:space-between;gap:10px;font-size:.9rem}
+.smart-budget-category>div:first-child span{color:var(--muted);text-align:right}
+.smart-budget-track{height:8px;border-radius:30px;background:var(--canvas);overflow:hidden;margin:12px 0 7px}
+.smart-budget-track i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--teal),var(--violet))}
+.smart-budget-category small{color:var(--muted)}
+.smart-budget-admin-subhead{margin:14px 0 8px;font-size:.84rem;font-weight:750;color:var(--ink)}
+.smart-budget-member-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.smart-budget-limit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.smart-budget-limit-grid label{display:grid;gap:5px;font-size:.84rem}
+.smart-budget-threshold-options{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0 14px}
+.smart-budget-project-note{padding:10px 12px;background:var(--canvas);border-radius:10px;margin-bottom:16px}
+@media(max-width:980px){.smart-budget-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){.smart-budget-heading{align-items:stretch;flex-direction:column}.smart-budget-heading label{width:100%}.smart-budget-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.smart-budget-card{padding:13px}.smart-budget-category-cards,.smart-budget-member-options,.smart-budget-limit-grid{grid-template-columns:1fr}.smart-budget-alert{grid-template-columns:48px minmax(0,1fr)}.smart-budget-alert em{grid-column:2;text-align:left}.smart-budget-alert-panel,.smart-budget-category-panel{padding:13px}}

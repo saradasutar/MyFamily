@@ -5,7 +5,7 @@ const ctx=vm.createContext({state:{data:{members:[{id:'B1',name:'Brother One',ac
 const start=app.indexOf('const PROJECT_COST_MARKER='),end=app.indexOf('function phaseCostOverride(',start);
 assert(start>=0&&end>start,'project metadata helpers found');vm.runInContext(app.slice(start,end),ctx);
 const legacy=ctx.readProjectCostNotes('Legacy project notes');assert.equal(legacy.notes,'Legacy project notes');assert.deepEqual(Array.from(legacy.participants),[]);
-const oldCost='Project note\\n[MF-COST1] '+JSON.stringify({v:1,p:['NONE'],r:[]});
+const oldCost='Project note\n[MF-COST1] '+JSON.stringify({v:1,p:['NONE'],r:[]});
 const old=ctx.readProjectCostNotes(oldCost);assert.equal(old.invalid,false);assert.deepEqual(Array.from(old.participants),[]);
 const rule=['EQUAL',['B1','B2']],phases=[['i:PH1',['CUSTOM',['B1','B2'],[6000,4000]]]];
 const encoded=ctx.encodeProjectCostNotes('Common family project',rule,phases,['B1','B2']),parsed=ctx.readProjectCostNotes(encoded);

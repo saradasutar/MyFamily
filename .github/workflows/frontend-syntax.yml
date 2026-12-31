@@ -42,6 +42,7 @@ jobs:
           node tests/v1104-expense-workspace.cjs
           node tests/v1106-home-actions.cjs
           node tests/v1107-portfolio.cjs
+          node tests/v1108-project-participants.cjs
   browser-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
